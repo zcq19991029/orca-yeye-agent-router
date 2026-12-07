@@ -1,0 +1,32 @@
+{
+  "manifestVersion": 2,
+  "id": "yeye-agent-router",
+  "publisher": "zcq19991029",
+  "name": "多Agent协作面板",
+  "version": "1.2.2",
+  "description": "高透明彩色标识胶囊、自动探测本机 Agent 与 Codex/OpenCode 真实模型、内置 Antigravity Pro 全套模型与云端自动检测/一键更新中心。",
+  "license": "MIT",
+  "repository": "https://github.com/zcq19991029/orca-yeye-agent-router",
+  "engines": {
+    "orca": ">=1.4.248"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "yeye-agent-router",
+        "title": "多Agent协作面板",
+        "icon": "blocks",
+        "entry": "src/panel.html",
+        "ui": "html"
+      }
+    ]
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    }
+  ]
+}
