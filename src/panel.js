@@ -302,12 +302,14 @@
     if (kickoffModes.length > 0) {
       lines.push(
         '$orca-supervised-orchestration',
-        '待上述开局模式对齐并获得我明确确认后，再由当前主会话按以下子代理分工拆解、派发、实证验收并汇总回传：'
+        '【执行硬门控（禁止单兵偷跑）】',
+        '1. 在上述开局模式收口、向我呈交最终方案请求确认时，必须把下方「子代理分工表与拟派发任务」重新完整贴出，确保多 Agent 编排不被遗忘；',
+        '2. 获得我明确确认后，当前主会话只做 Captain（拆解、建 Run、派 Worker、验收、汇总），严禁主会话自己直接写业务代码或以“任务不大”为由跳过多 Agent 编排；必须实际调用 `orca orchestration`（`run-create` / `task-create` / `worker-start`）按以下子代理分工派发执行，并在全部完成后按证据覆盖矩阵汇总回传：'
       );
     } else {
       lines.push(
         '$orca-supervised-orchestration',
-        '请作为当前主会话负责拆解、派发与验收，按以下子代理分工执行并在完成后汇总回传：'
+        '【执行硬门控（禁止单兵偷跑）】当前主会话只做 Captain（拆解、建 Run、派 Worker、验收、汇总），严禁自己直接写业务代码或以“任务不大”为由跳过编排；必须实际调用 `orca orchestration`（`run-create` / `task-create` / `worker-start`）按以下子代理分工派发执行，并在完成后汇总回传：'
       );
     }
     for (const r of roles) {
@@ -1150,7 +1152,8 @@
     if (n > 0) {
       btn.dataset.updReady = '1';
       btn.classList.add('state-update');
-      if (lbl) lbl.textContent = n === 1 ? '更新插件' : `更新插件 (${n})`;
+      btn.title = '从云端社区下载并覆盖本机插件/Skill';
+      if (lbl) lbl.textContent = n === 1 ? '从社区拉取更新' : `从社区拉取 (${n})`;
     } else {
       delete btn.dataset.updReady;
       if (lbl) lbl.textContent = btn.dataset.origLabel || '检查更新';
@@ -1249,8 +1252,6 @@
         flashButton(btn, '网络异常', 'state-danger');
       } else if (updCount > 0) {
         syncCheckBtnState(upd);
-        const bar = $('updateBar');
-        if (bar && bar.scrollIntoView) bar.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
       } else {
         flashButton(btn, '已是最新 ✓', 'state-ok');
       }
@@ -1695,7 +1696,8 @@
     renderStore(upd);
     syncCheckBtnState(upd);
     const bar = $('updateBar');
-    if (!bar) return;
+    if (bar) { bar.hidden = true; bar.innerHTML = ''; }
+    return;
     const list = [];
     if (upd && upd.pluginUpdate && upd.pluginUpdate.hasUpdate) list.push(upd.pluginUpdate);
     if (upd && Array.isArray(upd.skillUpdates)) {
