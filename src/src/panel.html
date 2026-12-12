@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>多 Agent 协作面板</title>
+<link rel="stylesheet" href="./panel.css">
+<link rel="stylesheet" href="./hx-glisse.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <nav class="top-tabs lg-segments lg-glass" data-lg-refract data-lg-bend="18" role="tablist" aria-label="功能切换">
+      <div id="tabIndicator" class="lg-segment-thumb lg-glass lg-glass-clear" data-lg-refract data-lg-bend="22" aria-hidden="true"></div>
+      <button id="tabDispatch" type="button" class="tab-btn active" data-tab="dispatch" role="tab" aria-selected="true">
+        <span>任务派活</span>
+      </button>
+      <button id="tabSkills" type="button" class="tab-btn" data-tab="skills" role="tab" aria-selected="false">
+        <span>Skill 管家</span>
+        <span id="skillsBadge" class="tab-badge" hidden></span>
+      </button>
+    </nav>
+
+    <!-- ========== TAB 1: 任务派活 ========== -->
+    <div id="paneDispatch" class="tab-pane">
+      <header class="hero-card lg-glass" data-lg-refract data-lg-bend="14">
+        <div class="hero-top">
+          <div class="hero-title-wrap">
+            <h1 class="hero-title">多 Agent 协作面板</h1>
+          </div>
+          <div class="hero-right">
+            <button id="checkUpdBtn" type="button" class="btn btn-xs btn-ghost hero-upd-btn" data-orig-label="检查更新">
+              <span class="btn-label">检查更新</span>
+            </button>
+            <button id="scanBtn" type="button" class="icon-btn" title="重新扫描本机 Agent、模型与本地 Skill" aria-label="重新扫描本机 Agent、模型与本地 Skill">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+            </button>
+          </div>
+        </div>
+
+        <p class="hero-sub">切换场景或微调分工，一键复制指令粘贴到会话即可调度。</p>
+
+        <div class="action-bar">
+          <button id="copyBtn" type="button" class="btn btn-primary" data-orig-label="多Agent协作指令">
+            <span class="btn-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+            </span>
+            <span class="btn-label">多Agent协作指令</span>
+          </button>
+        </div>
+
+        <section class="project-scaffold-panel" aria-label="新建工程项目">
+          <div class="project-scaffold-head">
+            <span class="kickoff-head-title">新建工程项目 <span class="kickoff-head-sub">一键生成统一架构文件</span></span>
+            <button id="createProjectBtn" type="button" class="kickoff-mini-btn">＋ 新建项目</button>
+          </div>
+          <div id="projectScaffoldDrawer" class="kickoff-drawer" hidden>
+            <div class="kickoff-drawer-tip">将在 AI项目 根目录创建新文件夹，并生成项目规则、状态、Claude 指针、Codex/Antigravity 正文规则四个文件。已有同名文件夹不会覆盖。</div>
+            <input id="projectNameInput" type="text" class="kickoff-input" placeholder="项目文件夹名，例如：智能考勤工具" autocomplete="off">
+            <label class="project-option"><input id="projectGitInput" type="checkbox" checked> 同时初始化 Git（main）</label>
+            <div class="kickoff-drawer-actions">
+              <button id="runProjectScaffoldBtn" type="button" class="btn btn-sm btn-primary"><span class="btn-label">立即生成</span></button>
+              <button id="cancelProjectScaffoldBtn" type="button" class="btn btn-sm btn-ghost"><span class="btn-label">取消</span></button>
+            </div>
+            <pre id="projectScaffoldResult" class="project-scaffold-result" hidden></pre>
+          </div>
+        </section>
+
+        <section class="kickoff-panel" id="kickoffPanel" aria-label="快捷指令">
+          <div class="kickoff-head">
+            <span class="kickoff-head-title">快捷指令 <span class="kickoff-head-sub">单条点复制 · 开关供多Agent组合</span></span>
+            <div class="kickoff-head-actions">
+              <button id="mountSkillBtn" type="button" class="kickoff-mini-btn">＋ 挂载 Skill</button>
+              <button id="addCustomModeBtn" type="button" class="kickoff-mini-btn">＋ 存常用词</button>
+            </div>
+          </div>
+
+          <div id="kickoffList" class="kickoff-list"></div>
+
+          <div id="kickoffSkillDrawer" class="kickoff-drawer" hidden>
+            <div class="kickoff-drawer-top">
+              <input id="kickoffSkillSearch" type="search" class="kickoff-input" placeholder="搜索本机已安装 Skill 挂载为快捷指令…">
+              <button id="closeSkillDrawerBtn" type="button" class="kickoff-mini-btn">收起</button>
+            </div>
+            <div id="kickoffSkillPicker" class="kickoff-skill-picker"></div>
+          </div>
+
+          <div id="kickoffCustomDrawer" class="kickoff-drawer" hidden>
+            <div class="kickoff-drawer-tip">把平时经常发给 AI 的固定要求存成一条卡片，保存后点「复制」即可随时发，也能开开关随多 Agent 一起下发。</div>
+            <div class="kickoff-tpl-row" id="kickoffTplRow">
+              <span class="kickoff-tpl-label">点选示例：</span>
+              <button type="button" class="kickoff-tpl-chip" data-ktpl="review">严格代码复核</button>
+              <button type="button" class="kickoff-tpl-chip" data-ktpl="release">发版前自检</button>
+              <button type="button" class="kickoff-tpl-chip" data-ktpl="bugfix">只修根因不乱改</button>
+            </div>
+            <input id="customModeId" type="hidden" value="">
+            <input id="customModeTitle" type="text" class="kickoff-input" placeholder="起个名字（如：发版前自检、严格代码复核）">
+            <input id="customModeHint" type="text" class="kickoff-input" placeholder="列表里显示的一句话备注（可不填）">
+            <textarea id="customModePrompt" class="kickoff-textarea" rows="4" placeholder="把你平时发给 AI 的要求写在这里，保存后点卡片上的「复制」就能直接用…"></textarea>
+            <div class="kickoff-drawer-actions">
+              <button id="saveCustomModeBtn" type="button" class="btn btn-sm btn-primary"><span class="btn-label">保存指令</span></button>
+              <button id="cancelCustomModeBtn" type="button" class="btn btn-sm btn-ghost"><span class="btn-label">取消</span></button>
+            </div>
+          </div>
+        </section>
+      </header>
+
+      <section id="rolesList" class="roles-list"></section>
+
+      <button id="addRoleBtn" type="button" class="add-role-btn lg-glass">
+        <span>＋ 新建自定义任务</span>
+      </button>
+
+      <footer class="yaml-section lg-glass">
+        <div class="yaml-head">
+          <span class="section-title muted">项目长期工作流（可选 YAML）</span>
+          <span class="tip-wrap" tabindex="0" aria-label="YAML 说明">
+            <span class="tip-trigger">?</span>
+            <span class="tip-bubble" role="tooltip">
+              将当前分工写入项目根目录的 <code>.orca/agent-routing.yaml</code>，相当于给该项目固化一套长期默认工作流（团队成员拉下代码即生效）。若平时经常按任务临时变动模型，直接点顶部「复制派活指令」即可，无需使用 YAML。
+            </span>
+          </span>
+        </div>
+
+        <details id="yamlDetails" class="yaml-details">
+          <summary class="yaml-summary">展开查看 / 导出 .orca/agent-routing.yaml</summary>
+          <div class="yaml-body">
+            <pre id="yamlCode" class="yaml-code"></pre>
+            <div class="yaml-actions">
+              <button id="copyYamlBtn" type="button" class="btn btn-sm btn-outline" data-orig-label="复制 YAML"><span class="btn-label">复制 YAML</span></button>
+              <button id="exportYamlBtn" type="button" class="btn btn-sm btn-outline" data-orig-label="导出文件"><span class="btn-label">导出文件</span></button>
+            </div>
+          </div>
+        </details>
+      </footer>
+    </div>
+
+    <!-- ========== TAB 2: Skill 管家 ========== -->
+    <div id="paneSkills" class="tab-pane" hidden>
+      <section class="radar-card lg-glass" data-lg-refract data-lg-bend="14">
+        <div class="section-head">
+          <span id="radarTitle" class="section-title">已探测本机 Agent 技能目录</span>
+          <div class="section-head-actions">
+            <button id="rescanSkillsBtn" type="button" class="btn btn-sm btn-ghost" data-orig-label="重新扫描">
+              <span class="btn-label">重新扫描</span>
+            </button>
+          </div>
+        </div>
+        <div id="radarPills" class="radar-pills"></div>
+        <div id="newAgentNotice" class="radar-notice" hidden></div>
+        <div id="syncAllRow" class="sync-all-row" hidden>
+          <span id="missingSummary" class="sync-all-text"></span>
+          <button id="syncAllBtn" type="button" class="btn btn-sm btn-primary" data-orig-label="一键全端补齐">
+            <span class="btn-label">一键全端补齐</span>
+          </button>
+        </div>
+        <div id="pruneRow" class="sync-all-row" hidden>
+          <span id="pruneSummary" class="sync-all-text"></span>
+          <button id="pruneBtn" type="button" class="btn btn-sm btn-outline" data-orig-label="清理屏蔽目录">
+            <span class="btn-label">清理屏蔽目录</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="skill-filter-bar">
+        <div class="gh-import-row" id="ghImportRow">
+          <input id="ghImportInput" type="text" class="skill-search gh-import-input" placeholder="粘贴 GitHub 链接或安装命令一键导入…">
+          <button id="ghImportBtn" type="button" class="btn btn-sm btn-primary gh-import-btn" data-orig-label="导入">
+            <span class="btn-label">导入</span>
+          </button>
+        </div>
+        <input id="skillSearch" type="search" class="skill-search" placeholder="搜索本机 / GitHub / 社区 Skill…">
+        <div id="skillFilterRow" class="filter-pills">
+          <button type="button" class="filter-pill active" data-sf="all">全部 <b id="sfAll">0</b></button>
+          <button type="button" class="filter-pill" data-sf="updatable">待更新 <b id="sfUpd">0</b></button>
+          <button type="button" class="filter-pill" data-sf="user">自装 <b id="sfUser">0</b></button>
+          <button type="button" class="filter-pill" data-sf="builtin">内置 <b id="sfBuiltin">0</b></button>
+          <button type="button" class="filter-pill" data-sf="stale">长期未用 <b id="sfStale">0</b></button>
+          <button type="button" class="filter-pill" data-sf="missing">有遗漏 <b id="sfMissing">0</b></button>
+          <button type="button" class="filter-pill" data-sf="github">GitHub <b id="cntGithub">0</b></button>
+          <button type="button" class="filter-pill" data-sf="community">社区 <b id="sfComm">0</b></button>
+        </div>
+      </section>
+
+      <section id="storeList" class="store-list"></section>
+    </div>
+
+    <!-- 悬停 1 秒完整提示词预览浮层 -->
+    <div id="deepBriefPreview" class="deep-brief-preview" role="tooltip" hidden></div>
+
+    <!-- 底部常驻更新条与版本栏（两页共用） -->
+    <div id="updateBar" class="update-bar lg-glass" data-lg-refract data-lg-bend="14" hidden></div>
+    <div class="ver-bar">
+      <span id="verLabel" class="ver-text">版本 2026.12.08-1315</span>
+    </div>
+  </div>
+  <script src="./hx-glisse.js"></script>
+  <script src="./panel.js"></script>
+</body>
+</html>
