@@ -55,7 +55,7 @@
           <div class="hub-zone" id="zonePrompts">
             <section class="kickoff-panel" id="kickoffPanel" aria-label="挂载提示词">
               <div class="kickoff-head">
-                <span class="kickoff-head-title">挂载提示词 <span class="kickoff-head-sub">点「复制」单独发送 · 不会并入多Agent协作指令</span></span>
+                <span class="kickoff-head-title">挂载提示词</span>
               </div>
               <div class="action-bar zone-cta-bar">
                 <button id="addCustomModeBtn" type="button" class="btn btn-amber btn-duo" data-orig-label="添加提示词" title="把常用的固定要求存成一条提示词">
@@ -65,11 +65,11 @@
                   <span class="btn-label">添加提示词</span>
                 </button>
               </div>
-              <p class="zone-empty-tip" id="promptEmptyTip">还没有提示词。点上方「添加提示词」把常发给 AI 的要求存下来，以后点「复制」直接用。</p>
+              <p class="zone-empty-tip" id="promptEmptyTip">还没有提示词，点「添加提示词」新建一条。</p>
               <div id="kickoffList" class="kickoff-list"></div>
 
               <div id="kickoffCustomDrawer" class="kickoff-drawer" hidden>
-                <div class="kickoff-drawer-tip">把平时经常发给 AI 的固定要求保存成一条提示词，点「复制」随时单独发。提示词独立使用，不会并入「多Agent协作指令」。</div>
+                <div class="kickoff-drawer-tip">把平时经常发给 AI 的固定要求保存成一条提示词，点「复制」随时单独发。</div>
                 <div class="kickoff-tpl-row" id="kickoffTplRow">
                   <span class="kickoff-tpl-label">点选示例：</span>
                   <button type="button" class="kickoff-tpl-chip" data-ktpl="review">严格代码复核</button>
@@ -94,7 +94,7 @@
           <!-- 分区二：多Agent任务拆分（分工表 + 协作指令按钮） -->
           <div class="hub-zone" id="zoneSplit">
             <div class="hub-zone-head">
-              <span class="hub-zone-title">多Agent任务拆分 <span class="hub-zone-sub">下方分工表就是指令的全部内容 · 按任务可临时改模型</span></span>
+              <span class="hub-zone-title">多Agent任务拆分</span>
             </div>
             <div class="action-bar">
               <button id="copyBtn" type="button" class="btn btn-primary btn-duo" data-orig-label="多Agent协作指令" title="只复制下方任务分工表，不含提示词与 Skill">
@@ -117,7 +117,7 @@
           <!-- 分区三：挂载 Skill（安装 skill + 使用已开启的 skill） -->
           <div class="hub-zone" id="zoneSkills">
             <div class="hub-zone-head">
-              <span class="hub-zone-title">挂载 Skill <span class="hub-zone-sub">开关控制该 Skill 是否随「多Agent协作指令」一起下发</span></span>
+              <span class="hub-zone-title">挂载 Skill</span>
             </div>
             <div class="action-bar zone-cta-bar">
               <button id="mountSkillBtn" type="button" class="btn btn-emerald btn-duo" data-orig-label="挂载 Skills" title="从本机已安装的 Skill 中挑一个挂载到这里的开关列表">
