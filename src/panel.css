@@ -518,9 +518,44 @@ html[data-theme="light"] .zone-tone-filter { color: #be185d !important; }
   box-shadow: 0 6px 18px -6px rgb(255 66 69 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.28) !important;
 }
 
-/* 顶部主按钮区：项目架构初始化 + 多Agent协作指令 */
+/* 顶部主按钮区：项目架构初始化 + 开局通用提示词（同级并排，不同色） */
 .hero-actions {
   margin-bottom: 10px;
+  display: flex !important;
+  gap: 8px;
+  align-items: stretch;
+}
+.hero-actions .btn {
+  padding: 8px 6px;
+  font-size: 11.5px;
+  gap: 4px;
+  white-space: nowrap;
+}
+.hero-actions .btn-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.hero-actions .btn-ico svg {
+  width: 13px;
+  height: 13px;
+}
+/* 第二个开局按钮：天蓝，与紫色的「项目架构初始化」同尺寸不同色 */
+.btn-sky {
+  border: 0 !important;
+  background: linear-gradient(135deg, #38bdf8, #0284c7) !important;
+  color: #fff !important;
+  box-shadow: 0 6px 18px -6px rgb(14 165 233 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.28) !important;
+}
+.btn-sky:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.btn-sky.state-ok {
+  background: linear-gradient(135deg, #10b981, #059669) !important;
+  box-shadow: 0 6px 18px -6px rgb(16 185 129 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.28) !important;
+}
+.btn-sky.state-danger {
+  background: linear-gradient(135deg, #ef4444, #dc2626) !important;
+  box-shadow: 0 6px 18px -6px rgb(239 68 68 / 0.5), inset 0 1px 0 rgb(255 255 255 / 0.28) !important;
 }
 
 /* 版本号徽章：紧贴「检查更新」按钮左侧 */
