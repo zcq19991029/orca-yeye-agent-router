@@ -1582,7 +1582,18 @@ async function checkCloudUpdates(orca: OrcaWorkerApi): Promise<UpdatesCheckResul
       const fullMask = (1 << syncedAgentNames.length) - 1
       const hasMissing = Boolean(loc && covMask !== fullMask)
       const localVer = loc ? loc.version : ''
-      const hasUpdate = Boolean(localVer && compareVersion(remoteVer, localVer) > 0)
+      // —— 是否有更新的判定 ——
+      // GitHub 来源没有语义化版本：远端是 commit sha，本地若退回 '1.0.0' 再去和 sha 比大小，
+      // 会被 norm() 拆成 [1,0,0] vs [6,8,0,...] 而永远判成"有待更新"（已实证的误报）。
+      // 因此 GitHub 来源优先比较 .source.json 记录的 sha；没有 sha 记录时才退回版本号比较。
+      const remoteSha = String(it.latest_sha || '').trim()
+      const localSha = loc ? String((loc as { localSha?: string }).localSha || '').trim() : ''
+      let hasUpdate: boolean
+      if (ghSource && remoteSha && localSha) {
+        hasUpdate = remoteSha !== localSha
+      } else {
+        hasUpdate = Boolean(localVer && compareVersion(remoteVer, localVer) > 0)
+      }
 
       if (hasUpdate) {
         skillUpdates.push({
@@ -1853,6 +1864,21 @@ function writeGithubSourceMeta(dir: string, repo: string, sha: string): void {
   fs.writeFileSync(fp, JSON.stringify(next, null, 2), 'utf8')
 }
 
+// GitHub 来源没有语义化版本，靠 .source.json 里的 sha 判断"是否有更新"。
+// 这里把 sha 同时写进 .yeye-version.json，让本地有可读的版本标识，
+// 避免退回 '1.0.0' 后被 compareVersion 误判成"永远有待更新"。
+function writeSkillVersionMeta(dir: string, slug: string, sha: string): void {
+  if (!sha) return
+  try {
+    const verMeta = JSON.stringify(
+      { slug, version: sha, updatedAt: new Date().toISOString() },
+      null,
+      2
+    )
+    fs.writeFileSync(path.join(dir, '.yeye-version.json'), verMeta, 'utf8')
+  } catch { /* ignore */ }
+}
+
 async function applyGithubSkillUpdate(
   slug: string,
   githubRepo: string,
@@ -1874,7 +1900,10 @@ async function applyGithubSkillUpdate(
         return { ok: false, error: `git pull 失败：${(pullRes.stderr || pullRes.stdout || '').trim().slice(0, 160)}` }
       }
       const newSha = (await getGitHeadSha(gitDir)) || remoteSha
-      if (newSha) writeGithubSourceMeta(gitDir, githubRepo, newSha)
+      if (newSha) {
+        writeGithubSourceMeta(gitDir, githubRepo, newSha)
+        writeSkillVersionMeta(gitDir, slug, newSha)
+      }
 
       for (const d of destDirs) {
         if (path.resolve(d) === path.resolve(gitDir)) continue
@@ -1884,6 +1913,7 @@ async function applyGithubSkillUpdate(
           force: true,
           filter: (src) => path.basename(src) !== '.git'
         })
+        if (newSha) writeSkillVersionMeta(d, slug, newSha)
       }
       return { ok: true, syncedCount: destDirs.length }
     }
@@ -1896,7 +1926,10 @@ async function applyGithubSkillUpdate(
       await downloadAndExtractZip(zipUrl, tmpDir, { Accept: 'application/vnd.github+json' })
       const srcRoot = locateExtractedSkillRoot(tmpDir, slug)
       const latestSha = remoteSha || (await checkGithubRemoteHead(githubRepo))?.sha || ''
-      if (latestSha) writeGithubSourceMeta(srcRoot, githubRepo, latestSha)
+      if (latestSha) {
+        writeGithubSourceMeta(srcRoot, githubRepo, latestSha)
+        writeSkillVersionMeta(srcRoot, slug, latestSha)
+      }
 
       for (const d of destDirs) {
         fs.mkdirSync(d, { recursive: true })
@@ -2378,6 +2411,29 @@ function pruneDisabledTargetDirs(disabledNames: string[]): { ok: boolean; remove
   orca.panels.handle('kickoff.listSkills', async () => JSON.parse(JSON.stringify(listLocalSkillPreviews())))
 
   orca.panels.handle('routing.save', async ({ roles, presetId, deepBrief, kickoffModes }) => {
+    // —— 保护：防止「未加载完成的空/关闭状态」整体覆盖已有配置 ——
+    // 真实事故：面板重载时若在配置加载完成前触发自动保存，会把所有开关写成 false 并覆盖存储。
+    // 规则：只有当传入的「已开启项数」比存储里少、且传入列表并没有变短（即不是用户主动关闭/删除）时，
+    // 才认为这是一次未加载完成的覆盖，拒绝写入并回逐存储原值。
+    let prevRaw: RawRoutingCfg | null = null
+    try {
+      const got = await orca.storage.get(STORAGE_KEY)
+      if (got && typeof got === 'object' && !Array.isArray(got)) prevRaw = got as RawRoutingCfg
+    } catch { /* ignore */ }
+
+    const incoming = Array.isArray(kickoffModes) ? kickoffModes : []
+    if (prevRaw && Array.isArray(prevRaw.kickoffModes)) {
+      const prevList = prevRaw.kickoffModes
+      const prevOn = prevList.filter((m) => m && (m as Record<string, unknown>).enabled).length
+      const nextOn = incoming.filter((m) => m && (m as Record<string, unknown>).enabled).length
+      const sameOrMoreItems = incoming.length >= prevList.length
+      // 条数没减少、但开启数却从有变全无 → 典型的"加载未完成"覆盖，拒绝
+      if (sameOrMoreItems && prevOn > 0 && nextOn === 0) {
+        orca.panels.post('routing.changed', prevRaw)
+        return JSON.parse(JSON.stringify(prevRaw))
+      }
+    }
+
     const normalizedModes = normalizeKickoffModes(kickoffModes, deepBrief)
     const next: RoutingConfig = {
       roles: normalizeRoles(roles),
@@ -2387,7 +2443,6 @@ function pruneDisabledTargetDirs(disabledNames: string[]): { ok: boolean; remove
       updatedAt: new Date().toISOString()
     }
     // 保住一次性迁移标记，否则下次启动可能重复合并旧插件键的数据
-    const prevRaw = await orca.storage.get(STORAGE_KEY).catch(() => null)
     const prevMark = prevRaw && typeof prevRaw === 'object' && !Array.isArray(prevRaw)
       ? String((prevRaw as RawRoutingCfg).storageMigratedFrom || '').trim()
       : ''
