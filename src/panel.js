@@ -320,14 +320,18 @@
   function flashButton(btn, labelText, stateClass) {
     const lbl = btn.querySelector('.btn-label');
     if (!lbl) return;
+    // 检查更新按钮的状态由 syncCheckBtnState 统一管理，不能在这里覆盖它的 origLabel，
+    // 否则「待更新 (N)」会被重置回「检查更新」。
     if (!btn.dataset.origLabel) btn.dataset.origLabel = lbl.textContent;
     clearTimeout(Number(btn.dataset.timer || 0));
     lbl.textContent = labelText;
-    btn.classList.remove('state-ok', 'state-danger');
+    btn.classList.remove('state-ok', 'state-danger', 'state-update');
     if (stateClass) btn.classList.add(stateClass);
     const t = setTimeout(() => {
       lbl.textContent = btn.dataset.origLabel;
       btn.classList.remove('state-ok', 'state-danger');
+      // 复位时按最新数据重建按钮态：有剩余更新项要保持在「待更新」，不要退回「检查更新」
+      if (btn.dataset.updReady === '1') btn.classList.add('state-update');
       syncHeaderButtons();
     }, 2100);
     btn.dataset.timer = String(t);
@@ -1355,16 +1359,18 @@
     const n = countAvailableUpdates(upd);
     const lbl = btn.querySelector('.btn-label');
     btn.classList.remove('state-checking', 'state-updating', 'state-update', 'state-ok', 'state-danger');
-    // 按钮文案恒为「检查更新」：GitHub 拉取的语义只放在 title 里，
-    // data-orig-label 同步为「检查更新」，flashButton 复位依赖它。
-    btn.dataset.origLabel = '检查更新';
-    if (lbl) lbl.textContent = '检查更新';
     if (n > 0) {
+      // 有待更新：按钮进入「待更新」常驻态，不再弹回「检查更新」。
+      // 此时按钮的点击语义变成「执行更新」，由 checkUpdBtn 的 updReady 分支接管。
       btn.dataset.updReady = '1';
+      btn.dataset.origLabel = `待更新 (${n})`;
+      if (lbl) lbl.textContent = `待更新 (${n})`;
       btn.classList.add('state-update');
       btn.title = `发现 ${n} 项新版本，点击即从 GitHub 拉取并同步到本机各 Agent`;
     } else {
       delete btn.dataset.updReady;
+      btn.dataset.origLabel = '检查更新';
+      if (lbl) lbl.textContent = '检查更新';
       btn.title = '检查更新：检查 GitHub 仓库是否有新版本';
     }
   }
@@ -1421,17 +1427,26 @@
         return;
       }
       const refreshed = await orcaApi.plugin.request('updates.check').catch(() => null);
+      // 先算剩余条数再渲染：renderUpdates 会把按钮重置为「检查更新 / 待更新」，
+      // 必须让 syncCheckBtnState 先跑完，后面的 flashButton 才能覆盖成结果文案。
+      const after = refreshed ? countAvailableUpdates(refreshed) : 0;
       if (refreshed) renderUpdates(refreshed);
       btn.classList.remove('state-updating');
       if (needApprove) {
         flashButton(btn, '新权限需授权(已复制命令)', 'state-danger');
       } else if (anyFail) {
         flashButton(btn, '部分更新失败', 'state-danger');
+      } else if (after > 0) {
+        // 跑了更新但仍有剩余：说清还剩几项，而不是含糊的「部分未更新」
+        const names = [];
+        if (refreshed && refreshed.pluginUpdate && refreshed.pluginUpdate.hasUpdate) names.push('插件本体');
+        if (refreshed && Array.isArray(refreshed.skillUpdates)) {
+          refreshed.skillUpdates.filter((s) => s.hasUpdate).forEach((s) => names.push(s.slug || s.name || 'Skill'));
+        }
+        btn.title = `仍有未更新项：${names.join('、')}（共 ${after} 项）`;
+        flashButton(btn, `待更新 (${after})`, 'state-update');
       } else {
-        // 跑了更新流程但没有真正装上内容：区分「本来就更到最新」与「确实升级了」
-        const after = refreshed ? countAvailableUpdates(refreshed) : 0;
-        if (after > 0) flashButton(btn, '部分未更新', 'state-danger');
-        else flashButton(btn, '已是最新 ✓', 'state-ok');
+        flashButton(btn, '已是最新 ✓', 'state-ok');
       }
     } catch {
       btn.classList.remove('state-updating');
@@ -1459,14 +1474,15 @@
       const wait = Math.max(0, 420 - (Date.now() - t0));
       if (wait > 0) await new Promise((r) => setTimeout(r, wait));
       btn.classList.remove('state-checking');
-      renderUpdates(upd);
       const updCount = countAvailableUpdates(upd);
       if (!upd || !upd.ok) {
+        if (upd) renderUpdates(upd);
         flashButton(btn, '网络异常', 'state-danger');
-      } else if (updCount > 0) {
-        syncCheckBtnState(upd);
       } else {
-        flashButton(btn, '已是最新 ✓', 'state-ok');
+        // renderUpdates 内部已调用 syncCheckBtnState：
+        // 有待更新 → 按钮停在「待更新 (N)」；没有 → 停在「检查更新」。
+        renderUpdates(upd);
+        if (updCount === 0) flashButton(btn, '已是最新 ✓', 'state-ok');
       }
     } catch (e) {
       btn.classList.remove('state-checking');
