@@ -48,6 +48,23 @@
           </button>
         </div>
 
+        <section class="project-scaffold-panel" aria-label="新建工程项目">
+          <div class="project-scaffold-head">
+            <span class="kickoff-head-title">新建工程项目 <span class="kickoff-head-sub">一键生成统一架构文件</span></span>
+            <button id="createProjectBtn" type="button" class="kickoff-mini-btn">＋ 新建项目</button>
+          </div>
+          <div id="projectScaffoldDrawer" class="kickoff-drawer" hidden>
+            <div class="kickoff-drawer-tip">将在 AI项目 根目录创建新文件夹，并生成项目规则、状态、Claude 指针、Codex/Antigravity 正文规则四个文件。已有同名文件夹不会覆盖。</div>
+            <input id="projectNameInput" type="text" class="kickoff-input" placeholder="项目文件夹名，例如：智能考勤工具" autocomplete="off">
+            <label class="project-option"><input id="projectGitInput" type="checkbox" checked> 同时初始化 Git（main）</label>
+            <div class="kickoff-drawer-actions">
+              <button id="runProjectScaffoldBtn" type="button" class="btn btn-sm btn-primary"><span class="btn-label">立即生成</span></button>
+              <button id="cancelProjectScaffoldBtn" type="button" class="btn btn-sm btn-ghost"><span class="btn-label">取消</span></button>
+            </div>
+            <pre id="projectScaffoldResult" class="project-scaffold-result" hidden></pre>
+          </div>
+        </section>
+
         <section class="kickoff-panel" id="kickoffPanel" aria-label="快捷指令">
           <div class="kickoff-head">
             <span class="kickoff-head-title">快捷指令 <span class="kickoff-head-sub">单条点复制 · 开关供多Agent组合</span></span>
@@ -146,7 +163,7 @@
 
       <section class="skill-filter-bar">
         <div class="gh-import-row" id="ghImportRow">
-          <input id="ghImportInput" type="text" class="skill-search gh-import-input" placeholder="粘贴链接/命令，或拖入 SKILL.md / .zip 一键导入...">
+          <input id="ghImportInput" type="text" class="skill-search gh-import-input" placeholder="粘贴 GitHub 链接或安装命令一键导入…">
           <button id="ghImportBtn" type="button" class="btn btn-sm btn-primary gh-import-btn" data-orig-label="导入">
             <span class="btn-label">导入</span>
           </button>

@@ -1134,6 +1134,53 @@
     }
   });
 
+  if ($('createProjectBtn')) {
+    $('createProjectBtn').addEventListener('click', () => {
+      const drawer = $('projectScaffoldDrawer');
+      if (drawer) drawer.hidden = !drawer.hidden;
+      if (drawer && !drawer.hidden) $('projectNameInput').focus();
+    });
+    $('cancelProjectScaffoldBtn').addEventListener('click', () => {
+      $('projectScaffoldDrawer').hidden = true;
+      $('projectScaffoldResult').hidden = true;
+    });
+    $('runProjectScaffoldBtn').addEventListener('click', async () => {
+      const btn = $('runProjectScaffoldBtn');
+      const result = $('projectScaffoldResult');
+      const name = String($('projectNameInput').value || '').trim();
+      if (!name) {
+        result.hidden = false;
+        result.textContent = '请先填写项目文件夹名。';
+        return;
+      }
+      btn.disabled = true;
+      btn.querySelector('.btn-label').textContent = '生成中…';
+      result.hidden = false;
+      result.classList.remove('state-ok', 'state-danger');
+      result.textContent = '正在创建四件架构文件、生成正文版 AGENTS.md 并校验…';
+      try {
+        const res = await orcaApi.plugin.request('project.createScaffold', {
+          projectName: name,
+          wantGit: $('projectGitInput').checked
+        });
+        if (res && res.ok) {
+          result.textContent = `已完成：\n${res.projectPath}\n\n${res.output || '脚手架与校验已通过。'}\n\n下一步：填写项目规则 6 段真实信息，再重生成 AGENTS.md。`;
+          result.classList.add('state-ok');
+          $('projectNameInput').value = '';
+        } else {
+          result.textContent = `未创建：${(res && (res.error || res.output)) || '未知错误'}`;
+          result.classList.add('state-danger');
+        }
+      } catch (err) {
+        result.textContent = `调用失败：${err && err.message ? err.message : String(err)}`;
+        result.classList.add('state-danger');
+      } finally {
+        btn.disabled = false;
+        btn.querySelector('.btn-label').textContent = '立即生成';
+      }
+    });
+  }
+
   function countAvailableUpdates(upd) {
     let n = 0;
     if (upd && upd.pluginUpdate && upd.pluginUpdate.hasUpdate) n += 1;

@@ -298,6 +298,18 @@ html.light .tab-btn.active {
   flex-direction: column;
   gap: 6px;
 }
+
+.project-scaffold-panel {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--line, rgba(255,255,255,.12));
+  border-radius: 14px;
+  background: rgba(255,255,255,.035);
+}
+.project-scaffold-head { display:flex; align-items:center; justify-content:space-between; gap:10px; }
+.project-option { display:flex; align-items:center; gap:8px; margin:10px 0; color:var(--muted); font-size:12px; }
+.project-option input { accent-color: var(--acc); }
+.project-scaffold-result { margin:10px 0 0; max-height:160px; overflow:auto; white-space:pre-wrap; color:var(--muted); font-size:11px; line-height:1.55; }
 .kickoff-head {
   display: flex;
   align-items: center;
