@@ -372,8 +372,18 @@ html.light .tab-btn.active {
 /* 重新扫描图标嵌在「多Agent任务拆分」标题行 */
 .scan-inline {
   margin-left: auto;
+  flex: none;
+  white-space: nowrap;
 }
 .hub-zone-head .scan-inline { flex: none; }
+.scan-inline.ok {
+  color: var(--ok);
+  border-color: color-mix(in srgb, var(--ok) 45%, transparent);
+}
+.scan-inline.spin {
+  opacity: .7;
+  cursor: progress;
+}
 
 .hub-zone-head {
   display: flex;

@@ -1232,7 +1232,10 @@
 
   $('scanBtn').addEventListener('click', async () => {
     const btn = $('scanBtn');
+    const lbl = btn.querySelector('.btn-label');
     btn.classList.add('spin');
+    btn.disabled = true;
+    if (lbl) lbl.textContent = '扫描中…';
     try {
       const [env] = await Promise.all([
         orcaApi.plugin.request('env.detect'),
@@ -1242,9 +1245,15 @@
       renderKickoffModes();
       renderAll();
       btn.classList.add('ok');
-      setTimeout(() => btn.classList.remove('ok'), 1400);
+      if (lbl) lbl.textContent = '已重新扫描 ✓';
+      setTimeout(() => {
+        btn.classList.remove('ok');
+        if (lbl) lbl.textContent = btn.dataset.origLabel || '重新扫描本机';
+      }, 1800);
     } finally {
       btn.classList.remove('spin');
+      btn.disabled = false;
+      if (lbl && !btn.classList.contains('ok')) lbl.textContent = btn.dataset.origLabel || '重新扫描本机';
     }
   });
 
@@ -1317,10 +1326,11 @@
         }
       }
       if (pluginInstalled) {
+        // 只有真的装上/覆盖了新版本，才允许说「更新成功」
         try { localStorage.setItem('yeye_just_updated', '1'); } catch {}
         btn.classList.remove('loading', 'state-updating');
         btn.classList.add('state-ok');
-        if (lbl) lbl.textContent = '更新完成 ✓';
+        if (lbl) lbl.textContent = '更新成功 ✓';
         setTimeout(() => { location.reload(); }, 900);
         return;
       }
@@ -1332,7 +1342,10 @@
       } else if (anyFail) {
         flashButton(btn, '部分更新失败', 'state-danger');
       } else {
-        flashButton(btn, '更新完成 ✓', 'state-ok');
+        // 跑了更新流程但没有真正装上内容：区分「本来就更到最新」与「确实升级了」
+        const after = refreshed ? countAvailableUpdates(refreshed) : 0;
+        if (after > 0) flashButton(btn, '部分未更新', 'state-danger');
+        else flashButton(btn, '已是最新 ✓', 'state-ok');
       }
     } catch {
       btn.classList.remove('state-updating');
@@ -1816,9 +1829,6 @@
       $('verLabel').textContent = `v${upd.localVersion}`;
       $('verLabel').title = `当前插件版本 ${upd.localVersion}`;
     }
-    if (upd && upd.autoInstalledCore && $('checkUpdBtn')) {
-      flashButton($('checkUpdBtn'), '已自动配齐 Skill ✓', 'state-ok');
-    }
     renderStore(upd);
     syncCheckBtnState(upd);
     const bar = $('updateBar');
@@ -1976,7 +1986,7 @@
         if (res && res.ok) {
           if (res.installed) {
             try { localStorage.setItem('yeye_just_updated', '1'); } catch {}
-            if (lbl) lbl.textContent = '更新完成，正在重载…';
+            if (lbl) lbl.textContent = '更新成功，正在重载…';
             btn.classList.add('state-ok');
             setTimeout(() => { location.reload(); }, 1000);
             return;
@@ -2077,7 +2087,7 @@
   void init();
 })();
 
-/* 2026-12-06：插件更新重载后保留「更新完成，已为最新 ✓」过渡提示 */
+/* 插件真实装了新版本并重载后，保留「更新成功 ✓」过渡提示（只有装过才走这里） */
 try {
   if (localStorage.getItem('yeye_just_updated') === '1') {
     localStorage.removeItem('yeye_just_updated');
@@ -2085,7 +2095,7 @@ try {
     if (b) {
       b.classList.add('state-ok');
       const l = b.querySelector('.btn-label');
-      if (l) l.textContent = '更新完成 ✓';
+      if (l) l.textContent = '更新成功 ✓';
       setTimeout(() => {
         b.classList.remove('state-ok');
         if (l) l.textContent = b.dataset.origLabel || '检查更新';
