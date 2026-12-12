@@ -382,6 +382,44 @@ html.light .tab-btn.active {
   background: var(--lg-on, #30d158) !important;
   box-shadow: 0 6px 18px -6px rgb(48 209 88 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.28) !important;
 }
+/* 「添加提示词」：与「多Agent协作指令」同级别尺寸，但用琥珀橙区分 */
+.btn-amber {
+  border: 0 !important;
+  background: linear-gradient(135deg, #f59e0b, #d97706) !important;
+  color: #fff !important;
+  box-shadow: 0 6px 18px -6px rgb(245 158 11 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.28) !important;
+}
+.btn-amber:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.btn-amber:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btn-amber.state-ok {
+  background: var(--lg-on, #30d158) !important;
+  box-shadow: 0 6px 18px -6px rgb(48 209 88 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.28) !important;
+}
+.btn-amber.confirm-del,
+.btn-amber.state-danger {
+  background: var(--lg-destructive, #ff4245) !important;
+  box-shadow: 0 6px 18px -6px rgb(255 66 69 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.28) !important;
+}
+/* 各分区主操作按钮栏：与顶部主按钮尺寸完全一致 */
+.zone-cta-bar {
+  margin-top: 2px;
+  grid-template-columns: 1fr 1fr !important;
+}
+.zone-cta-bar .btn {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 6px;
+  font-size: 11.5px;
+  gap: 4px;
+}
+.zone-cta-bar .btn:only-child {
+  grid-column: 1 / -1;
+}
 .btn-teal.state-danger {
   background: var(--lg-destructive, #ff4245) !important;
   box-shadow: 0 6px 18px -6px rgb(255 66 69 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.28) !important;

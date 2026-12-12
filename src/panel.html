@@ -40,19 +40,13 @@
 
         <p class="hero-sub">切换场景或微调分工，一键复制指令粘贴到会话即可调度。</p>
 
-        <!-- 顶部主按钮区：项目架构初始化（开新窗口用） + 多Agent协作指令 -->
+        <!-- 顶部主按钮区：项目架构初始化（开新窗口用） -->
         <div class="action-bar hero-actions">
           <button id="copyScaffoldPromptBtn" type="button" class="btn btn-violet btn-duo" data-orig-label="项目架构初始化" title="复制「项目架构初始化」提示词：粘贴到当前工作区的窗口 AI，由它询问你并补齐四件骨架。本插件不创建任何文件夹、不假设固定路径。">
             <span class="btn-ico" aria-hidden="true">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 12v4"/><path d="M10 14h4"/></svg>
             </span>
             <span class="btn-label">项目架构初始化</span>
-          </button>
-          <button id="copyBtn" type="button" class="btn btn-primary btn-duo" data-orig-label="多Agent协作指令">
-            <span class="btn-ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
-            </span>
-            <span class="btn-label">多Agent协作指令</span>
           </button>
         </div>
 
@@ -61,16 +55,21 @@
           <div class="hub-zone" id="zonePrompts">
             <section class="kickoff-panel" id="kickoffPanel" aria-label="挂载提示词">
               <div class="kickoff-head">
-                <span class="kickoff-head-title">挂载提示词 <span class="kickoff-head-sub">单条点复制 · 开关控制是否随「多Agent协作指令」一起下发</span></span>
-                <div class="kickoff-head-actions">
-                  <button id="addCustomModeBtn" type="button" class="kickoff-mini-btn" title="把常用的固定要求存成一条提示词">＋ 添加提示词</button>
-                </div>
+                <span class="kickoff-head-title">挂载提示词 <span class="kickoff-head-sub">点「复制」单独发送 · 不会并入多Agent协作指令</span></span>
               </div>
-              <p class="zone-empty-tip" id="promptEmptyTip">还没有提示词。点「＋ 添加提示词」把常发给 AI 的要求存下来，以后点「复制」直接用。</p>
+              <div class="action-bar zone-cta-bar">
+                <button id="addCustomModeBtn" type="button" class="btn btn-amber btn-duo" data-orig-label="添加提示词" title="把常用的固定要求存成一条提示词">
+                  <span class="btn-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                  </span>
+                  <span class="btn-label">添加提示词</span>
+                </button>
+              </div>
+              <p class="zone-empty-tip" id="promptEmptyTip">还没有提示词。点上方「添加提示词」把常发给 AI 的要求存下来，以后点「复制」直接用。</p>
               <div id="kickoffList" class="kickoff-list"></div>
 
               <div id="kickoffCustomDrawer" class="kickoff-drawer" hidden>
-                <div class="kickoff-drawer-tip">把平时经常发给 AI 的固定要求保存成一条提示词，点「复制」随时单独发，也能开开关随多 Agent 指令一起下发。</div>
+                <div class="kickoff-drawer-tip">把平时经常发给 AI 的固定要求保存成一条提示词，点「复制」随时单独发。提示词独立使用，不会并入「多Agent协作指令」。</div>
                 <div class="kickoff-tpl-row" id="kickoffTplRow">
                   <span class="kickoff-tpl-label">点选示例：</span>
                   <button type="button" class="kickoff-tpl-chip" data-ktpl="review">严格代码复核</button>
@@ -92,10 +91,18 @@
 
           <div class="hub-divider" aria-hidden="true"></div>
 
-          <!-- 分区二：多Agent任务分工（子代理分工表） -->
+          <!-- 分区二：多Agent任务拆分（分工表 + 协作指令按钮） -->
           <div class="hub-zone" id="zoneSplit">
             <div class="hub-zone-head">
-              <span class="hub-zone-title">多Agent任务拆分 <span class="hub-zone-sub">下方分工表随「多Agent协作指令」一起下发 · 按任务可临时改模型</span></span>
+              <span class="hub-zone-title">多Agent任务拆分 <span class="hub-zone-sub">下方分工表就是指令的全部内容 · 按任务可临时改模型</span></span>
+            </div>
+            <div class="action-bar">
+              <button id="copyBtn" type="button" class="btn btn-primary btn-duo" data-orig-label="多Agent协作指令" title="只复制下方任务分工表，不含提示词与 Skill">
+                <span class="btn-ico" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                </span>
+                <span class="btn-label">多Agent协作指令</span>
+              </button>
             </div>
             <section id="rolesBox" class="roles-zone" aria-label="子代理分工">
               <div id="rolesList" class="roles-list"></div>
@@ -112,14 +119,14 @@
             <div class="hub-zone-head">
               <span class="hub-zone-title">挂载 Skill <span class="hub-zone-sub">开关控制该 Skill 是否随「多Agent协作指令」一起下发</span></span>
             </div>
-            <div class="action-bar">
-              <button id="mountSkillBtn" type="button" class="btn btn-sm btn-outline btn-duo" data-orig-label="挂载 Skills" title="从本机已安装的 Skill 中挑一个挂载到这里的开关列表">
+            <div class="action-bar zone-cta-bar">
+              <button id="mountSkillBtn" type="button" class="btn btn-emerald btn-duo" data-orig-label="挂载 Skills" title="从本机已安装的 Skill 中挑一个挂载到这里的开关列表">
                 <span class="btn-ico" aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
                 </span>
                 <span class="btn-label">挂载 Skills</span>
               </button>
-              <button id="useSkillsBtn" type="button" class="btn btn-sm btn-teal btn-duo" data-orig-label="使用下面的 Skills" title="复制下方已打开开关的 Skill 调用清单">
+              <button id="useSkillsBtn" type="button" class="btn btn-teal btn-duo" data-orig-label="使用下面的 Skills" title="复制下方已打开开关的 Skill 调用清单">
                 <span class="btn-ico" aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
                 </span>

@@ -1,4 +1,4 @@
-(function () {
+﻿(function () {
   const orcaApi = window.orca;
   const FALLBACK_AGENTS = [
     { id: 'antigravity', name: 'Antigravity', isDefault: true },
@@ -260,58 +260,18 @@
     };
   }
 
-  function composePrompt(opts) {
-    const mode = opts && opts.mode === 'single' ? 'single' : 'multi';
-    const roles = (opts && Array.isArray(opts.roles) ? opts.roles : state.roles).filter((r) => r && r.enabled !== false);
-    const kickoffModes = (opts && Array.isArray(opts.kickoffModes) ? opts.kickoffModes : state.kickoffModes).filter((m) => m && m.enabled);
-    const skillMap = (opts && opts.skillMap) || state.localSkillMap || {};
-    const lines = [];
-
-    if (kickoffModes.length > 0) {
-      for (const m of kickoffModes) {
-        if (m.kind === 'builtin' && m.skillSlug === 'orca-deep-ask') {
-          const pv = getModePreviewData(m, skillMap);
-          const rules = pv.type === 'list' ? pv.lines : DEEP_ASK_RULES;
-          lines.push(
-            '$orca-deep-ask',
-            mode === 'multi'
-              ? '【开局硬门控：先完整执行 $orca-deep-ask 六条铁律，在获得我明确确认前，严禁写代码、严禁建 Run 或启动任何子代理】'
-              : '【开局硬门控：先完整执行 $orca-deep-ask 六条铁律，在获得我明确确认前，严禁写代码、改文件或执行构建】',
-            ...rules.map((rule, i) => `${i + 1}. ${rule}`)
-          );
-        } else if (m.kind === 'skill' && m.skillSlug) {
-          const live = skillMap[m.skillSlug];
-          lines.push(`$${m.skillSlug}`);
-          if (live && live.rawSnippet) {
-            lines.push(`【挂载模式：${m.title}（严格遵循 $${m.skillSlug}）】`, live.rawSnippet);
-          } else if (m.hint) {
-            lines.push(`【挂载模式：${m.title}】${m.hint}`);
-          }
-        } else if (m.kind === 'custom') {
-          const body = String(m.promptText || '').trim();
-          if (body) lines.push(`【开局模式：${m.title}】`, body);
-        }
-        lines.push('');
-      }
-    }
-
-    if (mode === 'single') {
-      return lines.join('\n').trim();
-    }
-
-    if (kickoffModes.length > 0) {
-      lines.push(
-        '$orca-supervised-orchestration',
-        '【执行硬门控（禁止单兵偷跑）】',
-        '1. 在上述开局模式收口、向我呈交最终方案请求确认时，必须把下方「子代理分工表与拟派发任务」重新完整贴出，确保多 Agent 编排不被遗忘；',
-        '2. 获得我明确确认后，当前主会话只做 Captain（拆解、建 Run、派 Worker、验收、汇总），严禁主会话自己直接写业务代码或以“任务不大”为由跳过多 Agent 编排；必须实际调用 `orca orchestration`（`run-create` / `task-create` / `worker-start`）按以下子代理分工派发执行，并在全部完成后按证据覆盖矩阵汇总回传：'
-      );
-    } else {
-      lines.push(
-        '$orca-supervised-orchestration',
-        '【执行硬门控（禁止单兵偷跑）】当前主会话只做 Captain（拆解、建 Run、派 Worker、验收、汇总），严禁自己直接写业务代码或以“任务不大”为由跳过编排；必须实际调用 `orca orchestration`（`run-create` / `task-create` / `worker-start`）按以下子代理分工派发执行，并在完成后汇总回传：'
-      );
-    }
+  /**
+   * 组装「多Agent协作指令」：★ 只发任务分工表 ★
+   * 提示词与 Skill 一律不并入。它们各自有独立入口：
+   *  - 提示词：方框一里逐条点「复制」
+   *  - Skill：方框三的「使用下面的 Skills」
+   */
+  function composeMultiAgentBrief() {
+    const roles = state.roles.filter((r) => r && r.enabled !== false);
+    const lines = [
+      '$orca-supervised-orchestration',
+      '【执行硬门控（禁止单兵偷跑）】当前主会话只做 Captain（拆解、建 Run、派 Worker、验收、汇总），严禁自己直接写业务代码或以“任务不大”为由跳过编排；必须实际调用 `orca orchestration`（`run-create` / `task-create` / `worker-start`）按以下子代理分工派发执行，并在完成后汇总回传：'
+    ];
     for (const r of roles) {
       const eff = r.effort && r.effort !== 'auto' ? ` (effort=${r.effort})` : '';
       lines.push(`- ${r.label}：${r.agent} / ${r.model}${eff}`);
@@ -319,11 +279,42 @@
     return lines.join('\n');
   }
 
-  function buildPrompt(mode = 'multi') {
-    return composePrompt({ mode, roles: state.roles, kickoffModes: state.kickoffModes, skillMap: state.localSkillMap });
+  /** 单条提示词 / 单条 Skill 的独立复制文本（与「多Agent协作指令」无关） */
+  function composePrompt(opts) {
+    const kickoffModes = (opts && Array.isArray(opts.kickoffModes) ? opts.kickoffModes : state.kickoffModes).filter((m) => m && m.enabled);
+    const skillMap = (opts && opts.skillMap) || state.localSkillMap || {};
+    const lines = [];
+    for (const m of kickoffModes) {
+      if (m.kind === 'builtin' && m.skillSlug === 'orca-deep-ask') {
+        const pv = getModePreviewData(m, skillMap);
+        const rules = pv.type === 'list' ? pv.lines : DEEP_ASK_RULES;
+        lines.push(
+          '$orca-deep-ask',
+          '【开局硬门控：先完整执行 $orca-deep-ask 六条铁律，在获得我明确确认前，严禁写代码、严禁建 Run 或启动任何子代理】',
+          ...rules.map((rule, i) => `${i + 1}. ${rule}`)
+        );
+      } else if (m.kind === 'skill' && m.skillSlug) {
+        const live = skillMap[m.skillSlug];
+        lines.push(`$${m.skillSlug}`);
+        if (live && live.rawSnippet) {
+          lines.push(`【挂载模式：${m.title}（严格遵循 $${m.skillSlug}）】`, live.rawSnippet);
+        } else if (m.hint) {
+          lines.push(`【挂载模式：${m.title}】${m.hint}`);
+        }
+      } else if (m.kind === 'custom') {
+        const body = String(m.promptText || '').trim();
+        if (body) lines.push(`【开局模式：${m.title}】`, body);
+      }
+      lines.push('');
+    }
+    return lines.join('\n').trim();
   }
 
-  window.__yeyePromptComposer = { composePrompt, getModePreviewData, DEEP_ASK_RULES };
+  function buildPrompt() {
+    return composeMultiAgentBrief();
+  }
+
+  window.__yeyePromptComposer = { composePrompt, composeMultiAgentBrief, getModePreviewData, DEEP_ASK_RULES };
 
 
   function flashButton(btn, labelText, stateClass) {
@@ -499,7 +490,9 @@
     });
   }
 
-  function kickoffItemHtml(m) {
+  function kickoffItemHtml(m, opts) {
+    // showSwitch=false 用于「挂载提示词」：提示词不被任何批量指令消费，开关没有意义，故不渲染
+    const showSwitch = !opts || opts.showSwitch !== false;
     const tagHtml = m.kind === 'builtin'
       ? `<span class="kickoff-tag tag-skill">$orca-deep-ask</span>`
       : m.kind === 'skill'
@@ -510,8 +503,14 @@
       ? ''
       : (m.kind === 'custom' ? `<button type="button" class="kickoff-act-btn" data-kact="edit" data-kid="${esc(m.id)}">编辑</button>` : '') +
         `<button type="button" class="kickoff-act-btn" data-kact="del" data-kid="${esc(m.id)}">删</button>`);
+    const switchHtml = showSwitch
+      ? `<label class="switch" aria-label="开关：${esc(m.title)}">` +
+          `<input type="checkbox" data-ktoggle="${esc(m.id)}"${m.enabled ? ' checked' : ''}>` +
+          `<span class="switch-track"></span>` +
+        `</label>`
+      : '';
     return (
-      `<div class="kickoff-item${m.enabled ? ' is-on' : ''}" data-kid="${esc(m.id)}">` +
+      `<div class="kickoff-item${showSwitch && m.enabled ? ' is-on' : ''}" data-kid="${esc(m.id)}">` +
         `<div class="kickoff-copy">` +
           `<div class="kickoff-title-row">` +
             `<span class="kickoff-title" data-ktitle="${esc(m.id)}" title="双击修改显示名称">${esc(m.title)}</span>` +
@@ -521,10 +520,7 @@
         `</div>` +
         `<div class="kickoff-right">` +
           actionsHtml +
-          `<label class="switch" aria-label="开关：${esc(m.title)}">` +
-            `<input type="checkbox" data-ktoggle="${esc(m.id)}"${m.enabled ? ' checked' : ''}>` +
-            `<span class="switch-track"></span>` +
-          `</label>` +
+          switchHtml +
         `</div>` +
       `</div>`
     );
@@ -546,9 +542,9 @@
     });
     if (migrated) scheduleAutoSave();
 
-    // 方框一：挂载提示词 —— 只放自定义提示词，与 Skill 挂载彻底分开
+    // 方框一：挂载提示词 —— 只放自定义提示词，不带开关（提示词不会被任何批量指令消费）
     const prompts = modesByKind('prompt');
-    box.innerHTML = prompts.map(kickoffItemHtml).join('');
+    box.innerHTML = prompts.map((m) => kickoffItemHtml(m, { showSwitch: false })).join('');
     const emptyTip = $('promptEmptyTip');
     if (emptyTip) emptyTip.hidden = prompts.length > 0;
 
@@ -557,7 +553,7 @@
     if (skillBox) {
       const skills = modesByKind('skill');
       skillBox.innerHTML = skills.length
-        ? skills.map(kickoffItemHtml).join('')
+        ? skills.map((m) => kickoffItemHtml(m, { showSwitch: true })).join('')
         : '<p class="zone-empty-tip">还没有挂载 Skill。点「挂载 Skills」从本机已安装的 Skill 里挑一个。</p>';
     }
     syncUseSkillsBtn();
@@ -1202,7 +1198,7 @@
   })();
 
   $('copyBtn').addEventListener('click', async () => {
-    const res = await orcaApi.plugin.request('clipboard.copy', { text: buildPrompt('multi') });
+    const res = await orcaApi.plugin.request('clipboard.copy', { text: buildPrompt() });
     flashButton($('copyBtn'), res && res.ok ? '已复制 ✓' : '复制失败', res && res.ok ? 'state-ok' : 'state-danger');
   });
 
