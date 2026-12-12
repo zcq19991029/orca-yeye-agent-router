@@ -1,0 +1,130 @@
+/* hx-glisse.css — 严格对照 MIT 开源项目 0kzh/glisse (src/styles.css + optics.ts + refraction.ts)
+ * 供夜夜同学的储物间全站（尤其手机端）与 Orca 双插件共用。
+ * 极简模式 (html.hx-lite) 与系统减少动效自动降级，保证低功耗设备不卡顿。 */
+
+:where(:root, [data-theme="light"], [data-hx-mode="light"], html.light) {
+  --lg-foreground: rgb(0 0 0 / 0.88);
+  --lg-muted: rgb(60 60 67 / 0.65);
+  --lg-glass: rgb(255 255 255 / 0.62);
+  --lg-glass-clear: rgb(255 255 255 / 0.22);
+  --lg-glass-active: rgb(236 236 240 / 0.85);
+  --lg-edge: rgb(0 0 0 / 0.08);
+  --lg-drop: rgb(25 25 35 / 0.12);
+  --lg-fill: #0088ff;
+  --lg-on: #34c759;
+  --lg-destructive: #ff383c;
+  --lg-rim-shine: 0.34;
+  --lg-frost: 10px;
+  --lg-saturate: 1.85;
+  --lg-spring: cubic-bezier(0.22, 1.18, 0.36, 1);
+  --lg-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+:where([data-theme="dark"], [data-hx-mode="dark"], html.dark) {
+  --lg-foreground: rgb(255 255 255 / 0.96);
+  --lg-muted: rgb(235 235 245 / 0.68);
+  --lg-glass: rgb(38 40 46 / 0.62);
+  --lg-glass-clear: rgb(255 255 255 / 0.10);
+  --lg-glass-active: rgb(68 70 78 / 0.66);
+  --lg-edge: rgb(255 255 255 / 0.10);
+  --lg-drop: rgb(0 0 0 / 0.42);
+  --lg-fill: #0091ff;
+  --lg-on: #30d158;
+  --lg-destructive: #ff4245;
+  --lg-rim-shine: 0.16;
+  --lg-frost: 12px;
+  --lg-saturate: 1.75;
+  --lg-spring: cubic-bezier(0.22, 1.18, 0.36, 1);
+  --lg-ease: cubic-bezier(0.25, 0.1, 0.25, 1);
+}
+
+/* 核心液态玻璃材质：原版 iOS 26.1 1.22px 动态 Rim Map + SVG 折射滤镜 */
+.lg-glass {
+  position: relative;
+  background: var(--lg-glass);
+  backdrop-filter: var(--lg-filter, none) blur(var(--lg-frost)) saturate(var(--lg-saturate));
+  -webkit-backdrop-filter: blur(var(--lg-frost)) saturate(var(--lg-saturate));
+  box-shadow: 0 8px 26px -10px var(--lg-drop), 0 1.5px 4px rgb(0 0 0 / 0.10);
+  transition: transform 240ms var(--lg-spring), background 180ms var(--lg-ease), box-shadow 220ms var(--lg-ease);
+}
+
+/* 原版 rimMap 动态生成的 1.22px 镜面高光唇边（左上主光、右下反射、两对角柔和淡出） */
+.lg-glass[data-lg-rim]::after,
+.tile[data-lg-rim]::after,
+#musicCard[data-lg-rim]::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
+  background: var(--lg-rim) center / 100% 100% no-repeat;
+}
+
+/* 手机端 Glisse 液态玻璃增强：克制圆角、弹簧按压手感与清晰玻璃层次 */
+@media (max-width: 640px) {
+  html:not(.hx-lite) .tile[data-lg-rim] {
+    border-radius: 18px;
+    box-shadow: 0 10px 26px -12px var(--lg-drop), 0 1.5px 4px rgb(0 0 0 / 0.10);
+  }
+  html:not(.hx-lite) header {
+    backdrop-filter: blur(12px) saturate(1.85);
+    -webkit-backdrop-filter: blur(12px) saturate(1.85);
+  }
+}
+
+/* 未绘 rimMap 前的极细回退边 */
+.lg-glass:not([data-lg-rim]) {
+  border: 0.5px solid var(--lg-edge);
+}
+
+/* 通透透镜模式（用于浮动顶栏、分段滑块、胶囊主按钮） */
+.lg-glass-clear {
+  background: var(--lg-glass-clear);
+  --lg-frost: 4px;
+  --lg-saturate: 1.95;
+}
+
+/* 按压弹性形变（0kzh/glisse 物理按压手感） */
+.lg-press:active {
+  transform: scale(0.965);
+}
+
+/* 原版分段胶囊槽 & 滑动折射指示块 */
+.lg-segments {
+  position: relative;
+  display: inline-grid;
+  padding: 3px;
+  border-radius: 999px;
+  background: rgb(118 118 128 / 0.16);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.14);
+}
+
+.lg-segment-thumb {
+  position: absolute;
+  top: 3px;
+  bottom: 3px;
+  left: 3px;
+  border-radius: 999px;
+  pointer-events: none;
+  background: var(--lg-glass-clear);
+  backdrop-filter: var(--lg-filter, none) blur(2px) saturate(2);
+  -webkit-backdrop-filter: blur(8px) saturate(1.9);
+  box-shadow: 0 4px 14px rgb(0 0 0 / 0.22);
+  transition: transform 340ms var(--lg-spring), width 340ms var(--lg-spring);
+}
+
+/* 极简档 / 减少动效降级 */
+html.hx-lite .lg-glass,
+html.hx-lite .lg-segment-thumb {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lg-glass,
+  .lg-segment-thumb,
+  .lg-press {
+    transition: none !important;
+  }
+}
