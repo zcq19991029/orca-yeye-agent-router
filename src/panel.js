@@ -762,21 +762,36 @@
     if (!box) return;
     const q = String(($('kickoffSkillSearch') && $('kickoffSkillSearch').value) || '').trim().toLowerCase();
     const mounted = new Set(state.kickoffModes.map((m) => m.skillSlug).filter(Boolean));
-    const list = state.localSkills.filter((s) => {
-      if (!s || !s.slug || mounted.has(s.slug)) return false;
-      if (!q) return true;
-      return s.slug.toLowerCase().includes(q) || String(s.title || '').toLowerCase().includes(q);
-    });
+    const all = state.localSkills.filter((s) => s && s.slug);
+    const hit = (s) => !q || s.slug.toLowerCase().includes(q) || String(s.title || '').toLowerCase().includes(q);
+    const list = all.filter((s) => !mounted.has(s.slug) && hit(s));
+    // 已挂载但同样命中搜索词的项：不重复列出来，但要告诉用户「它们在上面」，否则会被当成索引缺失
+    const mountedHits = q ? all.filter((s) => mounted.has(s.slug) && hit(s)) : [];
+    const totalAvail = all.filter((s) => !mounted.has(s.slug)).length;
     const searchInp = $('kickoffSkillSearch');
     if (searchInp) {
-      const totalAvail = state.localSkills.filter((s) => s && s.slug && !mounted.has(s.slug)).length;
-      searchInp.placeholder = totalAvail > 0 ? `搜索本机 Skill 挂载（共 ${totalAvail} 项）…` : '搜索本机已安装 Skill 挂载为开局模式…';
+      searchInp.placeholder = totalAvail > 0
+        ? `搜索本机 Skill 挂载（共 ${totalAvail} 项可选 · 不含已挂载）…`
+        : '搜索本机已安装 Skill 挂载为开局模式…';
     }
+    const hint = (text) => `<div class="kickoff-hint mount-picker-hint">${esc(text)}</div>`;
     if (!list.length) {
-      box.innerHTML = `<div class="kickoff-hint" style="padding:4px 2px;">${state.localSkills.length ? '没有匹配的可挂载 Skill' : '正在探测本机 Skill…'}</div>`;
+      if (!all.length) { box.innerHTML = hint('正在探测本机 Skill…'); return; }
+      if (mountedHits.length) {
+        // ① 搜到的都被挂载了：不是没搜到，而是已经在上方开关列表里
+        box.innerHTML = hint(`匹配到的都已挂载：${mountedHits.map((s) => s.slug).join('、')}（见上方开关列表，不会重复出现）`);
+      } else if (q) {
+        // ② 本机确实没有这个 Skill
+        box.innerHTML = hint(`本机没有名为「${q}」的 Skill`);
+      } else {
+        box.innerHTML = hint('本机 Skill 都已挂载，见上方开关列表');
+      }
       return;
     }
-    box.innerHTML = list.map((s) => (
+    const skipTip = mountedHits.length
+      ? `<div class="kickoff-hint mount-picker-hint">另有 ${mountedHits.length} 项已挂载：${esc(mountedHits.map((s) => s.slug).join('、'))}（已在上方开关列表，不会重复出现）</div>`
+      : '';
+    box.innerHTML = skipTip + list.map((s) => (
       `<button type="button" class="kickoff-skill-opt" data-mount-slug="${esc(s.slug)}">` +
         `<span class="kickoff-skill-opt-meta">` +
           `<span class="kickoff-skill-opt-name">${esc(s.title || s.slug)}</span>` +
@@ -1379,7 +1394,9 @@
     const upd = state.lastUpd;
     const skills = (upd && Array.isArray(upd.skillUpdates)) ? upd.skillUpdates.filter((s) => s.hasUpdate) : [];
     const pluginUpd = (upd && upd.pluginUpdate && upd.pluginUpdate.hasUpdate) ? upd.pluginUpdate : null;
-    delete btn.dataset.updReady;
+    // 注意：这里**不再**提前 delete updReady。
+    // 它决定「点一下是继续更新」还是「重新检查」，也决定 flashButton 复位后要不要恢复琥珀高亮；
+    // 每个终态分支负责把它设成正确值（refreshed 走 syncCheckBtnState，检查失败走回滚）。
     if (!skills.length && !pluginUpd) {
       syncCheckBtnState(null);
       return;
@@ -1431,13 +1448,21 @@
       // 必须让 syncCheckBtnState 先跑完，后面的 flashButton 才能覆盖成结果文案。
       const after = refreshed ? countAvailableUpdates(refreshed) : 0;
       if (refreshed) renderUpdates(refreshed);
+      else {
+        // 检查失败 ≠ 已是最新：按更新前的快照把「待更新 (N)」和点击语义（点=继续更新）原样恢复，
+        // 否则按钮会掉回「检查更新」，用户点一下变成重新检查，看起来像什么都没做。
+        syncCheckBtnState(state.lastUpd);
+      }
       btn.classList.remove('state-updating');
       if (needApprove) {
         flashButton(btn, '新权限需授权(已复制命令)', 'state-danger');
       } else if (anyFail) {
         flashButton(btn, '部分更新失败', 'state-danger');
+      } else if (!refreshed) {
+        // 更新动作跑完了，但复查失败：说清是「检查失败」，不许说成「已是最新」
+        flashButton(btn, '检查失败，请重试', 'state-danger');
       } else if (after > 0) {
-        // 跑了更新但仍有剩余：说清还剩几项，而不是含糊的「部分未更新」
+        // 跑了更新但仍有剩余：说清还剩几项（旧的含糊说法已删除）
         const names = [];
         if (refreshed && refreshed.pluginUpdate && refreshed.pluginUpdate.hasUpdate) names.push('插件本体');
         if (refreshed && Array.isArray(refreshed.skillUpdates)) {
@@ -1706,18 +1731,31 @@
     const updateCnt = catalog.filter((x) => x.status === 'update_available').length;
 
     // Tab 2 首次提醒角标（点进 Skill 管家后即消除，不再挤占空间）
+    const missingItems = catalog.filter(isMissing);
+    const missingTargets = [...new Set(missingItems.flatMap((x) => {
+      const m = typeof x.covMask === 'number' ? x.covMask : 0;
+      return targets.filter((t, i) => (m & (1 << i)) === 0);
+    }))];
+    const missingTip = missingCnt
+      ? `${missingCnt} 项待补齐（缺于 ${missingTargets.join('、') || '部分目标'}）：${missingItems.map((x) => x.slug).join('、')}`
+      : '';
     const badge = $('skillsBadge');
     if (badge) {
+      badge.title = '';
       if (state.seenSkillsTab || state.activeTab === 'skills') {
         badge.hidden = true;
       } else if (newAgents.length > 0) {
         badge.textContent = '新端';
+        badge.title = `检测到新安装的 Agent：${newAgents.join('、')}`;
         badge.hidden = false;
       } else if (updateCnt > 0) {
         badge.textContent = `更新 ${updateCnt}`;
+        badge.title = `${updateCnt} 项有新版本待更新`;
         badge.hidden = false;
       } else if (missingCnt > 0) {
-        badge.textContent = `缺 ${missingCnt}`;
+        // 旧文案只有一个「缺 9」，看不出缺什么、缺在哪，容易被当成索引损坏
+        badge.textContent = `${missingCnt} 项待补齐`;
+        badge.title = missingTip;
         badge.hidden = false;
       } else {
         badge.hidden = true;

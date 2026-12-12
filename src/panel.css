@@ -725,6 +725,16 @@ html[data-theme="light"] .kickoff-tag.tag-skill {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* 挂载 Skills 选择器里的提示行（「另有 N 项已挂载」/「本机没有名为 X 的 Skill」）：
+   名单可能很长，必须能换行，不能被上面 .kickoff-hint 的 nowrap 截成省略号 */
+.mount-picker-hint {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  padding: 4px 2px 5px 7px;
+  border-left: 2px solid color-mix(in srgb, var(--acc) 55%, transparent);
+  line-height: 1.5;
+}
 .kickoff-right {
   display: inline-flex;
   align-items: center;

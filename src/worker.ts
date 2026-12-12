@@ -1408,7 +1408,14 @@ function syncLocalSkillToAll(slug: string, disabledNames: string[] = []): { ok: 
         }
       } catch { /* 目标不存在，正常创建 */ }
       fs.mkdirSync(path.dirname(t.dir), { recursive: true })
-      fs.cpSync(source.dir, t.dir, { recursive: true, force: true, dereference: true })
+      // Windows + Node 的坑：源目录本身是符号链接时（如 ego-browser：.agents/skills/ego-browser
+      // → ego lite 安装目录），cpSync 用 lstat 把链接当「非目录」，
+      // 报 `Cannot overwrite directory X with non-directory Y`。所以拷贝时改用解析后的真实目录。
+      let sourceCopyPath = source.dir
+      try {
+        if (fs.lstatSync(source.dir).isSymbolicLink()) sourceCopyPath = fs.realpathSync(source.dir)
+      } catch { /* 解析失败就按原路径拷 */ }
+      fs.cpSync(sourceCopyPath, t.dir, { recursive: true, force: true, dereference: true })
       count++
     }
     return { ok: true, syncedCount: count, skippedCount: skipped }
