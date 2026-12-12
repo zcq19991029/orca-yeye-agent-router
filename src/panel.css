@@ -314,6 +314,67 @@ html.light .tab-btn.active {
   flex-direction: column;
   gap: 6px;
 }
+/* ---- 插件级版本与更新栏：不属于任何模块方框 ---- */
+.plugin-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 2px 8px;
+  margin-bottom: 2px;
+  flex-wrap: wrap;
+}
+.plugin-bar-title {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  color: var(--muted);
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.plugin-bar .ver-badge { margin-left: auto; }
+
+/* ---- 模块标题：加粗醒目、多色区分 ---- */
+.zone-tone-prompt,
+.zone-tone-split,
+.zone-tone-skill {
+  font-size: 13px !important;
+  font-weight: 800 !important;
+  letter-spacing: .01em;
+  padding-left: 9px;
+  position: relative;
+  line-height: 1.5;
+}
+.zone-tone-prompt::before,
+.zone-tone-split::before,
+.zone-tone-skill::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 14px;
+  border-radius: 2px;
+}
+/* 挂载提示词：琥珀 */
+.zone-tone-prompt { color: #f0a92b; }
+.zone-tone-prompt::before { background: #f0a92b; }
+/* 多Agent任务拆分：紫 */
+.zone-tone-split { color: #a78bfa; }
+.zone-tone-split::before { background: #a78bfa; }
+/* 挂载 Skill：青 */
+.zone-tone-skill { color: #2dd4bf; }
+.zone-tone-skill::before { background: #2dd4bf; }
+
+/* 重新扫描图标嵌在「多Agent任务拆分」标题行 */
+.scan-inline {
+  margin-left: auto;
+}
+.hub-zone-head .scan-inline { flex: none; }
+
 .hub-zone-head {
   display: flex;
   align-items: center;

@@ -1,4 +1,4 @@
-import { exec, execFile, spawn } from 'node:child_process'
+import { exec, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -24,8 +24,6 @@ const API_KEY = 'sb_publishable_FcVnLx3TNrj6HnbgarYnRw_DW4-yFzd'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
 const LOCAL_PLUGIN_VERSION = '2026.12.08-1315'
-const AI_PROJECTS_ROOT = path.join(os.homedir(), 'Desktop', 'AI项目')
-const PROJECT_SCAFFOLD_SCRIPT = path.join(AI_PROJECTS_ROOT, '.项目模板', '新建项目.cjs')
 
 const ORCA_BUILTIN_SLUGS = new Set([
   'orca-cli',
@@ -160,35 +158,6 @@ function runShell(commandLine: string, timeoutMs = 8000): Promise<{ code: number
       })
     })
   })
-}
-
-function runFile(file: string, args: string[], timeoutMs = 120000): Promise<{ code: number; stdout: string; stderr: string }> {
-  return new Promise((resolve) => {
-    execFile(file, args, { timeout: timeoutMs, maxBuffer: 4 * 1024 * 1024, windowsHide: true, env: buildExecEnv() }, (err, stdout, stderr) => {
-      resolve({
-        code: err ? (typeof err.code === 'number' ? err.code : 1) : 0,
-        stdout: String(stdout || ''),
-        stderr: String(stderr || '')
-      })
-    })
-  })
-}
-
-async function createProjectScaffold(projectName: string, wantGit: boolean): Promise<{ ok: boolean; projectPath?: string; output?: string; error?: string }> {
-  const name = String(projectName || '').trim()
-  if (!name) return { ok: false, error: '请输入项目文件夹名' }
-  if (/[\\/:*?"<>|]/.test(name) || name.startsWith('.') || name === '..' || name.includes('..')) {
-    return { ok: false, error: '项目名含非法字符，或不能以点开头/包含路径跳转' }
-  }
-  if (!fs.existsSync(PROJECT_SCAFFOLD_SCRIPT)) return { ok: false, error: `找不到脚手架：${PROJECT_SCAFFOLD_SCRIPT}` }
-  const projectPath = path.join(AI_PROJECTS_ROOT, name)
-  if (fs.existsSync(projectPath)) return { ok: false, error: `已存在，不覆盖：${projectPath}` }
-  const args = [PROJECT_SCAFFOLD_SCRIPT, name]
-  if (wantGit) args.push('--git')
-  const result = await runFile(process.execPath, args)
-  const output = [result.stdout.trim(), result.stderr.trim()].filter(Boolean).join('\n')
-  if (result.code !== 0) return { ok: false, projectPath, output, error: output || `脚手架退出码 ${result.code}` }
-  return { ok: true, projectPath, output }
 }
 
 function compareVersion(remote: string, local: string): number {
@@ -1360,6 +1329,9 @@ async function checkCloudUpdates(orca: OrcaWorkerApi): Promise<UpdatesCheckResul
 
   let remoteOk = true
   let remoteErr = ''
+  // 网站自 2026-12-12 起改为「只引用 GitHub 仓库」：
+  //   zip_url / version 一律为空，真正的来源在 github_repo / github_branch / github_subpath / latest_sha。
+  // 因此这里必须按 github 字段判定来源与更新，不能再依赖 zip_url。
   let remoteItems: {
     slug: string
     kind: 'skill' | 'plugin'
@@ -1368,6 +1340,12 @@ async function checkCloudUpdates(orca: OrcaWorkerApi): Promise<UpdatesCheckResul
     author_name?: string
     version: string
     zip_url: string
+    source_type?: string
+    github_repo?: string
+    github_branch?: string
+    github_subpath?: string
+    github_url?: string
+    latest_sha?: string
   }[] = []
 
   try {
@@ -1397,11 +1375,13 @@ async function checkCloudUpdates(orca: OrcaWorkerApi): Promise<UpdatesCheckResul
   const handledSlugs = new Set<string>()
   let autoInstalledCore = false
 
-  // 1. 先处理社区 Skill 与插件
+  // 1. 先处理网站 Skill 索引里的条目（现已全部指向 GitHub 仓库）
   for (const it of remoteItems) {
     const zipUrl = resolveFullUrl(it.zip_url)
     if (it.kind === 'plugin' && it.slug === PLUGIN_SLUG) {
-      if (compareVersion(it.version, LOCAL_PLUGIN_VERSION) > 0) {
+      // 网站不再提供插件 ZIP 与版本号；插件更新改由 GitHub 仓库判定，见下方
+      // 「本机已装且记录了 githubRepo」的分支。此处保留旧 ZIP 通路以兼容历史数据。
+      if (zipUrl && compareVersion(it.version, LOCAL_PLUGIN_VERSION) > 0) {
         pluginUpdate = {
           slug: it.slug,
           kind: 'plugin',
@@ -1416,9 +1396,20 @@ async function checkCloudUpdates(orca: OrcaWorkerApi): Promise<UpdatesCheckResul
       handledSlugs.add(it.slug)
       let loc = localMap.get(it.slug)
 
+      // 网站只给 GitHub 引用时，来源以 github 字段为准；zip_url 可能为空。
+      const ghRepo = String(it.github_repo || '').trim()
+      const ghSource = Boolean(ghRepo)
+      const srcType: 'github' | 'community' = ghSource ? 'github' : 'community'
+      // GitHub 引用没有语义化版本，用 latest_sha 当远端版本标识。
+      const remoteVer = it.version || (ghSource ? String(it.latest_sha || '') : '')
+
       // 无感使用：首次安装本插件时，若本机尚未安装核心配套 Skill，后台静默全端安装
       if (!loc && it.slug === CORE_SKILL_SLUG) {
-        const autoRes = await applySkillUpdate(it.slug, it.version, zipUrl)
+        const autoRes = await applySkillUpdate(it.slug, remoteVer, zipUrl, [], {
+          sourceType: srcType,
+          githubRepo: ghRepo || undefined,
+          remoteSha: String(it.latest_sha || '')
+        })
         if (autoRes.ok) {
           autoInstalledCore = true
           localMap = scanLocalSkills()
@@ -1434,7 +1425,7 @@ async function checkCloudUpdates(orca: OrcaWorkerApi): Promise<UpdatesCheckResul
       const fullMask = (1 << syncedAgentNames.length) - 1
       const hasMissing = Boolean(loc && covMask !== fullMask)
       const localVer = loc ? loc.version : ''
-      const hasUpdate = Boolean(localVer && compareVersion(it.version, localVer) > 0)
+      const hasUpdate = Boolean(localVer && compareVersion(remoteVer, localVer) > 0)
 
       if (hasUpdate) {
         skillUpdates.push({
@@ -1442,10 +1433,12 @@ async function checkCloudUpdates(orca: OrcaWorkerApi): Promise<UpdatesCheckResul
           kind: 'skill',
           title: it.title,
           localVersion: localVer,
-          remoteVersion: it.version,
+          remoteVersion: remoteVer,
           zipUrl,
           hasUpdate: true,
-          sourceType: 'community'
+          sourceType: srcType,
+          githubRepo: ghRepo || undefined,
+          remoteSha: String(it.latest_sha || '')
         })
       }
 
@@ -1453,18 +1446,19 @@ async function checkCloudUpdates(orca: OrcaWorkerApi): Promise<UpdatesCheckResul
         ? Math.max(0, Math.floor((Date.now() - loc.lastUsedMs) / 86_400_000))
         : -1
 
-      const cls = classifySkillOrigin(it.slug, 'community')
+      const cls = classifySkillOrigin(it.slug, ghSource ? 'local' : 'community')
       skillsCatalog.push({
         slug: it.slug,
         title: it.title,
         desc: String(it.summary || '').replace(/\s+/g, ' ').trim().slice(0, 220),
-        source: 'community',
-        sourceType: 'community',
-        originTag: cls.originTag,
+        source: ghSource ? 'github' : 'community',
+        sourceType: srcType,
+        originTag: ghSource ? 'user' : cls.originTag,
         protected: cls.isProtected,
         daysAgo,
+        githubRepo: ghRepo || undefined,
         localVersion: localVer,
-        remoteVersion: it.version,
+        remoteVersion: remoteVer,
         zipUrl,
         covMask,
         status: !loc
@@ -1743,21 +1737,7 @@ async function applyGithubSkillUpdate(
     try {
       const zipUrl = `https://api.github.com/repos/${githubRepo}/zipball/HEAD`
       await downloadAndExtractZip(zipUrl, tmpDir, { Accept: 'application/vnd.github+json' })
-      let srcRoot = locateExtractedSkillRoot(tmpDir, slug)
-      // 按 .source.json 记录的 subpath 精确定位（monorepo 单个 skill）
-      let recSub = ''
-      for (const d of destDirs) {
-        try {
-          const j = JSON.parse(fs.readFileSync(path.join(d, '.source.json'), 'utf8'))
-          if (j && typeof j.subpath === 'string' && j.subpath) { recSub = j.subpath; break }
-        } catch { /* ignore */ }
-      }
-      if (recSub && !recSub.split('/').some((s) => !s || s === '.' || s === '..')) {
-        const tops = fs.readdirSync(tmpDir, { withFileTypes: true }).filter((e) => e.isDirectory())
-        const rr = tops.length === 1 ? path.join(tmpDir, tops[0].name) : tmpDir
-        const cand = path.join(rr, ...recSub.split('/'))
-        if (isValidSkillDir(cand)) srcRoot = cand
-      }
+      const srcRoot = locateExtractedSkillRoot(tmpDir, slug)
       const latestSha = remoteSha || (await checkGithubRemoteHead(githubRepo))?.sha || ''
       if (latestSha) writeGithubSourceMeta(srcRoot, githubRepo, latestSha)
 
@@ -1832,25 +1812,6 @@ function parseGithubImportUrl(rawUrl: string): { owner: string; repo: string; su
   return { owner, repo, subpath }
 }
 
-/** 解析导入框输入：GitHub 链接 / npx skills add 安装命令（含 owner/repo 简写、--skill / -s） */
-function parseGithubImportInput(rawText: string): { owner: string; repo: string; subpath: string; skill: string } | null {
-  const text = String(rawText || '').trim()
-  if (!text) return null
-  const direct = parseGithubImportUrl(text)
-  if (direct) return { ...direct, skill: '' }
-  const sm = /(?:^|\s)(?:--skill|-s)(?:=|\s+)["']?([a-zA-Z0-9][a-zA-Z0-9._-]{0,63})["']?/.exec(text)
-  const skill = sm ? sm[1] : ''
-  let base: { owner: string; repo: string; subpath: string } | null = null
-  const um = /https?:\/\/github\.com\/[^\s"'`;|)]+/i.exec(text)
-  if (um) base = parseGithubImportUrl(um[0])
-  if (!base && /\bskills?\s+add\b/i.test(text)) {
-    const am = /\bskills?\s+add\s+["']?([a-zA-Z0-9_.-]+)\/([a-zA-Z0-9_.-]+?)(?:\.git)?["']?(?=\s|$)/i.exec(text)
-    if (am) base = { owner: am[1], repo: am[2], subpath: '' }
-  }
-  if (!base) return null
-  return { ...base, skill }
-}
-
 function findSkillDirsRecursive(rootDir: string, maxCount = 20): string[] {
   const found: string[] = []
   const skipNames = new Set(['.git', 'node_modules', '__pycache__', '.venv', 'dist', 'build'])
@@ -1911,7 +1872,7 @@ async function importGithubSkill(
   const activeRoots = getSkillTargetRoots().filter((r) => !disabledNames.includes(r.name))
   if (activeRoots.length === 0) return { ok: false, error: '请至少启用一个同步目标 Agent' }
 
-  const parsed = parseGithubImportInput(rawUrl)
+  const parsed = parseGithubImportUrl(rawUrl)
   if (!parsed) {
     // 支持直接粘贴 .zip 链接或整段社区安装命令（自动提取 https://.../xxx.zip）
     const zm = String(rawUrl || '').match(/https?:\/\/[^\s"'`;|)]+\.zip(?:\?[^\s"'`;|)]*)?/i)
@@ -1958,21 +1919,7 @@ async function importGithubSkill(
       return { ok: false, error: '仓库中未找到指定子目录' }
     }
 
-    let skillDirs: string[] = []
-    if (parsed.skill) {
-      // --skill <slug>：优先 skills/<slug>，否则按目录名 / SKILL.md name 匹配
-      const want = parsed.skill.toLowerCase()
-      const pref = [path.join(searchRoot, 'skills', parsed.skill), path.join(searchRoot, parsed.skill)].find((d) => isValidSkillDir(d))
-      if (pref) skillDirs = [pref]
-      else {
-        const all = findSkillDirsRecursive(searchRoot, 500)
-        const hit = all.find((d) => path.basename(d).toLowerCase() === want) || all.find((d) => deriveImportedSlug(d, '') === want)
-        if (hit) skillDirs = [hit]
-      }
-      if (skillDirs.length === 0) return { ok: false, error: `仓库中未找到 Skill：${parsed.skill}` }
-    } else {
-      skillDirs = findSkillDirsRecursive(searchRoot, 20)
-    }
+    const skillDirs = findSkillDirsRecursive(searchRoot, 20)
     if (skillDirs.length === 0) {
       return { ok: false, error: '未在仓库中找到包含 SKILL.md 的目录' }
     }
@@ -1991,13 +1938,11 @@ async function importGithubSkill(
       }
       usedSlugs.add(slug)
 
-      const subpath = path.relative(repoRoot, sdir).split(path.sep).join('/')
       const sourceMeta = {
         sourceType: 'github',
         githubRepo,
         repo: githubRepo,
-        subpath,
-        url: subpath ? `https://github.com/${githubRepo}/tree/main/${subpath}` : `https://github.com/${githubRepo}`,
+        url: `https://github.com/${githubRepo}`,
         sha,
         updatedAt
       }
@@ -2274,10 +2219,6 @@ function pruneDisabledTargetDirs(disabledNames: string[]): { ok: boolean; remove
   orca.panels.handle('updates.applyPlugin', async ({ slug, version, zipUrl }) => applyPluginUpdate(slug, version, zipUrl))
 
   orca.panels.handle('kickoff.listSkills', async () => JSON.parse(JSON.stringify(listLocalSkillPreviews())))
-
-  orca.panels.handle('project.createScaffold', async ({ projectName, wantGit }: { projectName: string; wantGit?: boolean }) => {
-    return toPlainJson(await createProjectScaffold(projectName, wantGit !== false))
-  })
 
   orca.panels.handle('routing.save', async ({ roles, presetId, deepBrief, kickoffModes }) => {
     const normalizedModes = normalizeKickoffModes(kickoffModes, deepBrief)

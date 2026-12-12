@@ -69,7 +69,7 @@ export interface ManagedSkillItem {
   slug: string
   title: string
   desc: string
-  source: 'community' | 'local'
+  source: 'community' | 'local' | 'github'
   sourceType?: 'community' | 'github' | 'local'
   githubRepo?: string
   isGitRepo?: boolean

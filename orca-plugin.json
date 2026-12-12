@@ -2,9 +2,9 @@
   "manifestVersion": 2,
   "id": "yeye-agent-router",
   "publisher": "zcq19991029",
-  "name": "多Agent协作面板",
+  "name": "夜夜 Agent 工作台",
   "version": "1.2.2",
-  "description": "高透明彩色标识胶囊、自动探测本机 Agent 与 Codex/OpenCode 真实模型、内置 Antigravity Pro 全套模型与云端自动检测/一键更新中心。",
+  "description": "自动探测本机 Agent 与真实可用模型；把任务拆分、子代理分工、常用提示词与 Skill 开关收在一页，一键复制成可粘进会话的指令。Skill 与插件更新统一从 GitHub 仓库拉取。",
   "license": "MIT",
   "repository": "https://github.com/zcq19991029/orca-yeye-agent-router",
   "engines": {
@@ -17,7 +17,7 @@
     "panels": [
       {
         "id": "yeye-agent-router",
-        "title": "多Agent协作面板",
+        "title": "夜夜 Agent 工作台",
         "icon": "blocks",
         "entry": "src/panel.html",
         "ui": "html"

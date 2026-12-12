@@ -1,9 +1,9 @@
-<!DOCTYPE html>
+﻿<!DOCTYPE html>
 <html lang="zh-CN" data-theme="dark">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>多 Agent 协作面板</title>
+<title>夜夜 Agent 工作台</title>
 <link rel="stylesheet" href="./panel.css">
 <link rel="stylesheet" href="./hx-glisse.css">
 </head>
@@ -12,7 +12,7 @@
     <nav class="top-tabs lg-segments lg-glass" data-lg-refract data-lg-bend="18" role="tablist" aria-label="功能切换">
       <div id="tabIndicator" class="lg-segment-thumb lg-glass lg-glass-clear" data-lg-refract data-lg-bend="22" aria-hidden="true"></div>
       <button id="tabDispatch" type="button" class="tab-btn active" data-tab="dispatch" role="tab" aria-selected="true">
-        <span>任务派活</span>
+        <span>派活与提示词</span>
       </button>
       <button id="tabSkills" type="button" class="tab-btn" data-tab="skills" role="tab" aria-selected="false">
         <span>Skill 管家</span>
@@ -20,26 +20,18 @@
       </button>
     </nav>
 
-    <!-- ========== TAB 1: 任务派活 ========== -->
+    <!-- ========== 插件级版本与更新（不属于任何模块方框） ========== -->
+    <div class="plugin-bar" role="note" aria-label="插件版本与更新">
+      <span class="plugin-bar-title">夜夜 Agent 工作台</span>
+      <span id="verLabel" class="ver-badge" title="当前插件版本">v—</span>
+      <button id="checkUpdBtn" type="button" class="btn btn-xs btn-ghost hero-upd-btn" data-orig-label="检查更新">
+        <span class="btn-label">检查更新</span>
+      </button>
+    </div>
+
+    <!-- ========== TAB 1: 派活与提示词 ========== -->
     <div id="paneDispatch" class="tab-pane">
       <header class="hero-card lg-glass" data-lg-refract data-lg-bend="14">
-        <div class="hero-top">
-          <div class="hero-title-wrap">
-            <h1 class="hero-title">多 Agent 协作面板</h1>
-          </div>
-          <div class="hero-right">
-            <span id="verLabel" class="ver-badge" title="当前插件版本">v—</span>
-            <button id="checkUpdBtn" type="button" class="btn btn-xs btn-ghost hero-upd-btn" data-orig-label="检查更新">
-              <span class="btn-label">检查更新</span>
-            </button>
-            <button id="scanBtn" type="button" class="icon-btn" title="重新扫描本机 Agent、模型与本地 Skill" aria-label="重新扫描本机 Agent、模型与本地 Skill">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
-            </button>
-          </div>
-        </div>
-
-        <p class="hero-sub">切换场景或微调分工，一键复制指令粘贴到会话即可调度。</p>
-
         <!-- 顶部主按钮区：项目架构初始化（开新窗口用） -->
         <div class="action-bar hero-actions">
           <button id="copyScaffoldPromptBtn" type="button" class="btn btn-violet btn-duo" data-orig-label="项目架构初始化" title="复制「项目架构初始化」提示词：粘贴到当前工作区的窗口 AI，由它询问你并补齐四件骨架。本插件不创建任何文件夹、不假设固定路径。">
@@ -55,7 +47,7 @@
           <div class="hub-zone" id="zonePrompts">
             <section class="kickoff-panel" id="kickoffPanel" aria-label="挂载提示词">
               <div class="kickoff-head">
-                <span class="kickoff-head-title">挂载提示词</span>
+                <span class="kickoff-head-title zone-tone-prompt">挂载提示词</span>
               </div>
               <div class="action-bar zone-cta-bar">
                 <button id="addCustomModeBtn" type="button" class="btn btn-amber btn-duo" data-orig-label="添加提示词" title="把常用的固定要求存成一条提示词">
@@ -91,10 +83,13 @@
 
           <div class="hub-divider" aria-hidden="true"></div>
 
-          <!-- 分区二：多Agent任务拆分（分工表 + 协作指令按钮） -->
+          <!-- 分区二：多Agent任务拆分（分工表 + 协作指令按钮 + 重新扫描） -->
           <div class="hub-zone" id="zoneSplit">
             <div class="hub-zone-head">
-              <span class="hub-zone-title">多Agent任务拆分</span>
+              <span class="hub-zone-title zone-tone-split">多Agent任务拆分</span>
+              <button id="scanBtn" type="button" class="icon-btn scan-inline" title="重新扫描本机 Agent、模型与本地 Skill" aria-label="重新扫描本机 Agent、模型与本地 Skill">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg>
+              </button>
             </div>
             <div class="action-bar">
               <button id="copyBtn" type="button" class="btn btn-primary btn-duo" data-orig-label="多Agent协作指令" title="只复制下方任务分工表，不含提示词与 Skill">
@@ -117,7 +112,7 @@
           <!-- 分区三：挂载 Skill（安装 skill + 使用已开启的 skill） -->
           <div class="hub-zone" id="zoneSkills">
             <div class="hub-zone-head">
-              <span class="hub-zone-title">挂载 Skill</span>
+              <span class="hub-zone-title zone-tone-skill">挂载 Skill</span>
             </div>
             <div class="action-bar zone-cta-bar">
               <button id="mountSkillBtn" type="button" class="btn btn-emerald btn-duo" data-orig-label="挂载 Skills" title="从本机已安装的 Skill 中挑一个挂载到这里的开关列表">
@@ -181,7 +176,7 @@
             <span class="btn-label">导入</span>
           </button>
         </div>
-        <input id="skillSearch" type="search" class="skill-search" placeholder="搜索本机 / GitHub / 社区 Skill…">
+        <input id="skillSearch" type="search" class="skill-search" placeholder="搜索本机 / GitHub Skill…">
         <div id="skillFilterRow" class="filter-pills">
           <button type="button" class="filter-pill active" data-sf="all">全部 <b id="sfAll">0</b></button>
           <button type="button" class="filter-pill" data-sf="updatable">待更新 <b id="sfUpd">0</b></button>
@@ -190,7 +185,7 @@
           <button type="button" class="filter-pill" data-sf="stale">长期未用 <b id="sfStale">0</b></button>
           <button type="button" class="filter-pill" data-sf="missing">有遗漏 <b id="sfMissing">0</b></button>
           <button type="button" class="filter-pill" data-sf="github">GitHub <b id="cntGithub">0</b></button>
-          <button type="button" class="filter-pill" data-sf="community">社区 <b id="sfComm">0</b></button>
+          <button type="button" class="filter-pill" data-sf="community">GitHub 索引 <b id="sfComm">0</b></button>
         </div>
       </section>
 

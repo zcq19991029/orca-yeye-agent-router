@@ -1266,8 +1266,8 @@
     if (n > 0) {
       btn.dataset.updReady = '1';
       btn.classList.add('state-update');
-      btn.title = '从云端社区下载并覆盖本机插件/Skill';
-      if (lbl) lbl.textContent = n === 1 ? '从社区拉取更新' : `从社区拉取 (${n})`;
+      btn.title = '从 GitHub 拉取更新并同步到本机各 Agent';
+      if (lbl) lbl.textContent = n === 1 ? '从 GitHub 拉取更新' : `从 GitHub 拉取 (${n})`;
     } else {
       delete btn.dataset.updReady;
       if (lbl) lbl.textContent = btn.dataset.origLabel || '检查更新';
@@ -1657,7 +1657,8 @@
     $('sfStale').textContent = String(staleCnt);
     if ($('cntGithub')) $('cntGithub').textContent = String(githubCnt);
     if ($('sfUpd')) $('sfUpd').textContent = String(catalog.filter((x) => x.status === 'update_available').length);
-    $('sfComm').textContent = String(catalog.filter((x) => x.source === 'community').length);
+    // 「GitHub 索引」= 网站收录、指向 GitHub 仓库的条目（网站已不含 ZIP，只有引用）
+    $('sfComm').textContent = String(catalog.filter((x) => x.originTag === 'community' || x.source === 'community').length);
 
     const kw = state.skillQuery.trim().toLowerCase();
     const filtered = catalog.filter((it) => {
@@ -1667,7 +1668,7 @@
       if (state.skillFilter === 'missing' && !isMissing(it)) return false;
       if (state.skillFilter === 'stale' && (it.protected || typeof it.daysAgo !== 'number' || it.daysAgo < 14)) return false;
       if (state.skillFilter === 'github' && it.sourceType !== 'github') return false;
-      if (state.skillFilter === 'community' && it.source !== 'community') return false;
+      if (state.skillFilter === 'community' && !(it.originTag === 'community' || it.source === 'community')) return false;
       if (!kw) return true;
       return `${it.slug} ${it.title} ${it.desc || ''}`.toLowerCase().includes(kw);
     });
@@ -1701,7 +1702,10 @@
       if (it.originTag === 'antigravity-builtin') return '<span class="src-tag agy-b" title="Antigravity 官方内置 Skill（只读，不可删除）">Antigravity 内置</span>';
       if (it.originTag === 'plugin-core') return '<span class="src-tag builtin" title="本插件配套核心 Skill，不建议删除">插件配套</span>';
       if (it.originTag === 'app-builtin') return '<span class="src-tag builtin" title="软件内置核心 Skill，不建议删除">软件内置</span>';
-      if (it.originTag === 'community') return '<span class="src-tag">社区</span>';
+      if (it.originTag === 'community') {
+        const repo = it.githubRepo ? ` · ${it.githubRepo}` : '';
+        return `<span class="src-tag github" title="来自网站 Skill 索引的 GitHub 引用${esc(repo)}">GitHub 索引</span>`;
+      }
       if (it.sourceType === 'github') return `<span class="src-tag github" title="GitHub 来源：${esc(it.githubRepo || '')}${it.isGitRepo ? ' (git 仓库)' : ''}">GitHub</span>`;
       return '<span class="src-tag user" title="你自行从 GitHub 或外部安装的 Skill，可放心卸载">自装</span>';
     }
@@ -1758,7 +1762,13 @@
 
         const showSubSlug = it.title !== it.slug && !/^\d+$/.test(it.slug);
         let verPartHtml = '';
-        if (it.source === 'community') {
+        if (it.source === 'community' && it.githubRepo) {
+          // 网站条目现在只给 GitHub 引用：优先显示可点击仓库（带 SHA 对比），没有版本号可显示
+          const shaText = it.status === 'update_available' && it.localVersion && it.remoteVersion
+            ? ` (${it.localVersion} → ${it.remoteVersion})`
+            : '';
+          verPartHtml = `<a class="gh-repo-link" href="https://github.com/${esc(it.githubRepo)}" target="_blank" rel="noopener noreferrer" title="在 GitHub 打开 ${esc(it.githubRepo)}">${esc(it.githubRepo)} ↗</a>${esc(shaText)}`;
+        } else if (it.source === 'community') {
           const verStr = it.status === 'update_available' && it.localVersion && it.remoteVersion
             ? `${it.localVersion} → ${it.remoteVersion}`
             : (it.remoteVersion || it.localVersion);
