@@ -348,8 +348,8 @@
     const sCnt = Array.isArray(state.localSkills) ? state.localSkills.length : 0;
     if (sCnt) parts.push(`本地 Skill ${sCnt} 个`);
     scanBtn.title = parts.length
-      ? `已自动探测：${parts.join(' · ')}（点击重新扫描本机 Agent、模型与本地 Skill）`
-      : '重新扫描本机 Agent、模型与本地 Skill';
+      ? `已自动探测：${parts.join(' · ')}（点击重扫本机 Agent：重新识别本机已安装的 Agent 与可用模型，更新下方分工卡片的可选项）`
+      : '重新识别本机已安装的 Agent 与可用模型，更新下方分工卡片的可选项';
   }
 
   function formatRoleBrief(r) {
@@ -1234,8 +1234,9 @@
     const btn = $('scanBtn');
     const lbl = btn.querySelector('.btn-label');
     btn.classList.add('spin');
+    btn.classList.remove('ok', 'state-danger');
     btn.disabled = true;
-    if (lbl) lbl.textContent = '扫描中…';
+    if (lbl) lbl.textContent = '重扫中…';
     try {
       const [env] = await Promise.all([
         orcaApi.plugin.request('env.detect'),
@@ -1245,15 +1246,26 @@
       renderKickoffModes();
       renderAll();
       btn.classList.add('ok');
-      if (lbl) lbl.textContent = '已重新扫描 ✓';
+      if (lbl) lbl.textContent = '已重扫 ✓';
       setTimeout(() => {
         btn.classList.remove('ok');
-        if (lbl) lbl.textContent = btn.dataset.origLabel || '重新扫描本机';
+        if (lbl) lbl.textContent = btn.dataset.origLabel || '重扫本机 Agent';
       }, 1800);
+    } catch {
+      // 重扫失败必须给红色反馈，不能只留「重扫中…」让用户以为卡住
+      btn.classList.remove('ok');
+      btn.classList.add('state-danger');
+      if (lbl) lbl.textContent = '重扫失败';
+      setTimeout(() => {
+        btn.classList.remove('state-danger');
+        if (lbl && !btn.classList.contains('ok')) lbl.textContent = btn.dataset.origLabel || '重扫本机 Agent';
+      }, 2100);
     } finally {
       btn.classList.remove('spin');
       btn.disabled = false;
-      if (lbl && !btn.classList.contains('ok')) lbl.textContent = btn.dataset.origLabel || '重新扫描本机';
+      if (lbl && !btn.classList.contains('ok') && !btn.classList.contains('state-danger')) {
+        lbl.textContent = btn.dataset.origLabel || '重扫本机 Agent';
+      }
     }
   });
 
@@ -1272,14 +1284,17 @@
     const n = countAvailableUpdates(upd);
     const lbl = btn.querySelector('.btn-label');
     btn.classList.remove('state-checking', 'state-updating', 'state-update', 'state-ok', 'state-danger');
+    // 按钮文案恒为「检查更新」：GitHub 拉取的语义只放在 title 里，
+    // data-orig-label 同步为「检查更新」，flashButton 复位依赖它。
+    btn.dataset.origLabel = '检查更新';
+    if (lbl) lbl.textContent = '检查更新';
     if (n > 0) {
       btn.dataset.updReady = '1';
       btn.classList.add('state-update');
-      btn.title = '从 GitHub 拉取更新并同步到本机各 Agent';
-      if (lbl) lbl.textContent = n === 1 ? '从 GitHub 拉取更新' : `从 GitHub 拉取 (${n})`;
+      btn.title = `发现 ${n} 项新版本，点击即从 GitHub 拉取并同步到本机各 Agent`;
     } else {
       delete btn.dataset.updReady;
-      if (lbl) lbl.textContent = btn.dataset.origLabel || '检查更新';
+      btn.title = '检查更新：检查 GitHub 仓库是否有新版本';
     }
   }
 
@@ -1825,7 +1840,7 @@
   function renderUpdates(upd) {
     state.lastUpd = upd;
     if (upd && upd.localVersion && $('verLabel')) {
-      // 版本号放在顶部「检查更新」旁，只显示版本号本身，标签放到 title 里
+      // 版本号放在页脚「检查更新」旁，只显示版本号本身，标签放到 title 里
       $('verLabel').textContent = `v${upd.localVersion}`;
       $('verLabel').title = `当前插件版本 ${upd.localVersion}`;
     }

@@ -314,13 +314,15 @@ html.light .tab-btn.active {
   flex-direction: column;
   gap: 6px;
 }
-/* ---- 插件级版本与更新栏：不属于任何模块方框 ---- */
+/* ---- 页脚版本与更新栏：放在 #app 末尾，两个标签页共用 ---- */
 .plugin-bar {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 2px 8px;
-  margin-bottom: 2px;
+  justify-content: center;
+  gap: 7px;
+  padding: 12px 2px 2px;
+  margin-top: 2px;
+  border-top: 1px solid var(--border);
   flex-wrap: wrap;
 }
 .plugin-bar-title {
@@ -334,12 +336,15 @@ html.light .tab-btn.active {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.plugin-bar .ver-badge { margin-left: auto; }
+.plugin-bar .ver-badge { margin-left: 0; font-size: 9.5px; padding: 3px 6px; }
+.plugin-bar .hero-upd-btn { font-size: 10.5px; padding: 3px 9px; }
 
 /* ---- 模块标题：加粗醒目、多色区分 ---- */
 .zone-tone-prompt,
 .zone-tone-split,
-.zone-tone-skill {
+.zone-tone-skill,
+.zone-tone-radar,
+.zone-tone-filter {
   font-size: 13px !important;
   font-weight: 800 !important;
   letter-spacing: .01em;
@@ -349,7 +354,9 @@ html.light .tab-btn.active {
 }
 .zone-tone-prompt::before,
 .zone-tone-split::before,
-.zone-tone-skill::before {
+.zone-tone-skill::before,
+.zone-tone-radar::before,
+.zone-tone-filter::before {
   content: "";
   position: absolute;
   left: 0;
@@ -359,15 +366,30 @@ html.light .tab-btn.active {
   height: 14px;
   border-radius: 2px;
 }
+/* 五个色相的标题字色与色条：
+   色相声明用 !important，避免被后面的 .kickoff-head-title / .hub-zone-title /
+   .section-title 的 color:var(--muted|ink) 覆盖掉（曾经导致「只有色条是彩的、字是灰的」） */
 /* 挂载提示词：琥珀 */
-.zone-tone-prompt { color: #f0a92b; }
+.zone-tone-prompt { color: #f0a92b !important; }
 .zone-tone-prompt::before { background: #f0a92b; }
 /* 多Agent任务拆分：紫 */
-.zone-tone-split { color: #a78bfa; }
+.zone-tone-split { color: #a78bfa !important; }
 .zone-tone-split::before { background: #a78bfa; }
 /* 挂载 Skill：青 */
-.zone-tone-skill { color: #2dd4bf; }
+.zone-tone-skill { color: #2dd4bf !important; }
 .zone-tone-skill::before { background: #2dd4bf; }
+/* Skill 管家 · 已探测本机 Agent 技能目录：蓝 */
+.zone-tone-radar { color: #60a5fa !important; }
+.zone-tone-radar::before { background: #60a5fa; }
+/* Skill 管家 · 筛选与导入：粉 */
+.zone-tone-filter { color: #ec4899 !important; }
+.zone-tone-filter::before { background: #ec4899; }
+/* 浅色主题：同色相加深一档，否则 13px 标题在白底上会发浅到看不清（色条保持原亮色） */
+html[data-theme="light"] .zone-tone-prompt { color: #b45309 !important; }
+html[data-theme="light"] .zone-tone-split { color: #6d28d9 !important; }
+html[data-theme="light"] .zone-tone-skill { color: #0f766e !important; }
+html[data-theme="light"] .zone-tone-radar { color: #1d4ed8 !important; }
+html[data-theme="light"] .zone-tone-filter { color: #be185d !important; }
 
 /* 重新扫描图标嵌在「多Agent任务拆分」标题行 */
 .scan-inline {

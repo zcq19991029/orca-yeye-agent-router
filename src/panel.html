@@ -20,14 +20,6 @@
       </button>
     </nav>
 
-    <!-- ========== 插件级版本与更新（不属于任何模块方框） ========== -->
-    <div class="plugin-bar" role="note" aria-label="插件版本与更新">
-      <span id="verLabel" class="ver-badge" title="当前插件版本">v—</span>
-      <button id="checkUpdBtn" type="button" class="btn btn-xs btn-ghost hero-upd-btn" data-orig-label="检查更新">
-        <span class="btn-label">检查更新</span>
-      </button>
-    </div>
-
     <!-- ========== TAB 1: 派活与提示词 ========== -->
     <div id="paneDispatch" class="tab-pane">
       <header class="hero-card lg-glass" data-lg-refract data-lg-bend="14">
@@ -82,12 +74,12 @@
 
           <div class="hub-divider" aria-hidden="true"></div>
 
-          <!-- 分区二：多Agent任务拆分（分工表 + 协作指令按钮 + 重新扫描） -->
+          <!-- 分区二：多Agent任务拆分（分工表 + 协作指令按钮 + 重扫本机 Agent） -->
           <div class="hub-zone" id="zoneSplit">
             <div class="hub-zone-head">
               <span class="hub-zone-title zone-tone-split">多Agent任务拆分</span>
-              <button id="scanBtn" type="button" class="btn btn-xs btn-outline scan-inline" data-orig-label="重新扫描本机" title="重新扫描本机已安装的 Agent、可用模型与本地 Skill">
-                <span class="btn-label">重新扫描本机</span>
+              <button id="scanBtn" type="button" class="btn btn-xs btn-outline scan-inline" data-orig-label="重扫本机 Agent" title="重新识别本机已安装的 Agent 与可用模型，更新下方分工卡片的可选项">
+                <span class="btn-label">重扫本机 Agent</span>
               </button>
             </div>
             <div class="action-bar">
@@ -145,7 +137,7 @@
     <div id="paneSkills" class="tab-pane" hidden>
       <section class="radar-card lg-glass" data-lg-refract data-lg-bend="14">
         <div class="section-head">
-          <span id="radarTitle" class="section-title">已探测本机 Agent 技能目录</span>
+          <span id="radarTitle" class="section-title zone-tone-radar">已探测本机 Agent 技能目录</span>
           <div class="section-head-actions">
             <button id="rescanSkillsBtn" type="button" class="btn btn-sm btn-ghost" data-orig-label="重新扫描">
               <span class="btn-label">重新扫描</span>
@@ -169,6 +161,9 @@
       </section>
 
       <section class="skill-filter-bar">
+        <div class="section-head">
+          <span class="section-title zone-tone-filter">筛选与导入</span>
+        </div>
         <div class="gh-import-row" id="ghImportRow">
           <input id="ghImportInput" type="text" class="skill-search gh-import-input" placeholder="粘贴链接/命令，或拖入 SKILL.md / .zip 一键导入...">
           <button id="ghImportBtn" type="button" class="btn btn-sm btn-primary gh-import-btn" data-orig-label="导入">
@@ -194,8 +189,16 @@
     <!-- 悬停 1 秒完整提示词预览浮层 -->
     <div id="deepBriefPreview" class="deep-brief-preview" role="tooltip" hidden></div>
 
-    <!-- 底部常驻更新条（两页共用；版本号已移到顶部「检查更新」旁） -->
+    <!-- 底部常驻更新条（两页共用） -->
     <div id="updateBar" class="update-bar lg-glass" data-lg-refract data-lg-bend="14" hidden></div>
+
+    <!-- ========== 页脚：版本号 + 检查更新（两页共用，不属于任何模块方框） ========== -->
+    <div class="plugin-bar" role="note" aria-label="插件版本与更新">
+      <span id="verLabel" class="ver-badge" title="当前插件版本">v—</span>
+      <button id="checkUpdBtn" type="button" class="btn btn-xs btn-ghost hero-upd-btn" data-orig-label="检查更新" title="检查更新：检查 GitHub 仓库是否有新版本">
+        <span class="btn-label">检查更新</span>
+      </button>
+    </div>
   </div>
   <script src="./hx-glisse.js"></script>
   <script src="./panel.js"></script>

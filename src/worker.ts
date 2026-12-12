@@ -778,26 +778,183 @@ function listLocalSkillPreviews(): LocalSkillPreview[] {
   return out
 }
 
+/* ---------- 插件键切换时的存储自动迁移 ----------
+ * 事故背景：`orca plugin install` 会把插件键从 local.yeye-agent-router 换成
+ * zcq19991029.yeye-agent-router，面板于是读到新键的空存储，用户的 Skill 挂载项
+ * 与自定义提示词全部「消失」（数据其实还躺在旧键目录里）。
+ * `orca.storage` 是插件级 API，不能跨插件键读取，所以这里用 node:fs 直接读
+ * %APPDATA%/orca/plugins-data/<旧键>/storage.json 补一次，且只补空缺、只做一次。 */
+type RawRoutingCfg = Record<string, any>
+
+function resolvePluginsDataRoots(): string[] {
+  const roots: string[] = []
+  const push = (p: string) => { if (p && !roots.includes(p)) roots.push(p) }
+  const appData = process.env.APPDATA
+  if (appData) push(path.join(appData, 'orca', 'plugins-data'))
+  const home = os.homedir()
+  push(path.join(home, 'Library', 'Application Support', 'orca', 'plugins-data'))
+  push(path.join(home, '.config', 'orca', 'plugins-data'))
+  push(path.join(home, '.orca', 'plugins-data'))
+  return roots
+}
+
+/** 是否属于本插件（含换键前的旧键，如 local.yeye-agent-router） */
+function isOwnPluginKeyDir(name: string): boolean {
+  const n = String(name || '').trim().toLowerCase()
+  if (!n) return false
+  return n === PLUGIN_SLUG || n.endsWith('.' + PLUGIN_SLUG)
+}
+
+function readPluginsStorageConfig(file: string): RawRoutingCfg | null {
+  if (!fs.existsSync(file)) return null
+  const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, unknown>
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null
+  const cfg = parsed[STORAGE_KEY]
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return null
+  return cfg as RawRoutingCfg
+}
+
+function rawKickoffList(cfg: RawRoutingCfg | null | undefined): RawRoutingCfg[] {
+  if (!cfg || !Array.isArray(cfg.kickoffModes)) return []
+  return cfg.kickoffModes.filter(
+    (m: unknown): m is RawRoutingCfg => Boolean(m) && typeof m === 'object' && !Array.isArray(m)
+  )
+}
+
+/** 内置「开局先做深度追问」不算用户数据，空判定要排除它 */
+function isUserOwnedMode(mode: RawRoutingCfg): boolean {
+  const id = String(mode.id || '').trim()
+  const kind = String(mode.kind || '').trim()
+  const slug = String(mode.skillSlug || '').trim()
+  if (id === DEFAULT_DEEP_ASK_ID) return false
+  if (kind === 'builtin' && slug === 'orca-deep-ask') return false
+  return Boolean(id || slug || String(mode.title || '').trim())
+}
+
+function countUserOwnedModes(cfg: RawRoutingCfg | null | undefined): number {
+  return rawKickoffList(cfg).filter(isUserOwnedMode).length
+}
+
+function legacyCfgScore(cfg: RawRoutingCfg): number {
+  const userModes = countUserOwnedModes(cfg)
+  const roles = Array.isArray(cfg.roles) ? cfg.roles.length : 0
+  return userModes * 100 + roles
+}
+
+function legacyCfgUpdatedAt(cfg: RawRoutingCfg): number {
+  const t = Date.parse(String(cfg.updatedAt || ''))
+  return Number.isFinite(t) ? t : 0
+}
+
+function mergeKickoffLists(current: RawRoutingCfg, source: RawRoutingCfg): { list: RawRoutingCfg[]; added: number } {
+  const cur = rawKickoffList(current)
+  const inc = rawKickoffList(source)
+  const known = new Set<string>()
+  const remember = (m: RawRoutingCfg) => {
+    const id = String(m.id || '').trim()
+    const kind = String(m.kind || 'custom').trim() || 'custom'
+    const slug = String(m.skillSlug || '').trim()
+    const title = String(m.title || '').trim().toLowerCase()
+    if (id) known.add('id:' + id)
+    known.add('sem:' + kind + '|' + (slug || title))
+  }
+  for (const m of cur) remember(m)
+  const list = cur.slice()
+  let added = 0
+  for (const m of inc) {
+    const id = String(m.id || '').trim()
+    const kind = String(m.kind || 'custom').trim() || 'custom'
+    const slug = String(m.skillSlug || '').trim()
+    const title = String(m.title || '').trim().toLowerCase()
+    if (id && known.has('id:' + id)) continue
+    if (known.has('sem:' + kind + '|' + (slug || title))) continue
+    remember(m)
+    list.push(m)
+    added += 1
+  }
+  return { list, added }
+}
+
+/**
+ * 只在当前存储「空」时，从同插件的其它插件键目录补一次。
+ * - 只补空缺，role 路由始终以当前存储为准；
+ * - 迁移成功写 storageMigratedFrom 标记，避免每次启动重复合并（幂等）；
+ * - 任何异常都吞掉并原样返回当前存储，绝不让面板加载失败。
+ */
+async function migrateLegacyPluginStorage(orca: OrcaWorkerApi, current: RawRoutingCfg): Promise<RawRoutingCfg> {
+  try {
+    if (!current || typeof current !== 'object') return current
+    if (String(current.storageMigratedFrom || '').trim()) return current
+    if (countUserOwnedModes(current) > 0) return current
+
+    const candidates: { key: string; cfg: RawRoutingCfg }[] = []
+    for (const root of resolvePluginsDataRoots()) {
+      let names: string[] = []
+      try { names = fs.readdirSync(root) } catch { continue }
+      for (const name of names) {
+        if (!isOwnPluginKeyDir(name)) continue
+        let cfg: RawRoutingCfg | null = null
+        try {
+          cfg = readPluginsStorageConfig(path.join(root, name, 'storage.json'))
+        } catch { cfg = null }
+        if (!cfg) continue
+        if (countUserOwnedModes(cfg) <= 0) continue
+        candidates.push({ key: name, cfg })
+      }
+    }
+    if (!candidates.length) return current
+
+    candidates.sort((a, b) => {
+      const d = legacyCfgScore(b.cfg) - legacyCfgScore(a.cfg)
+      if (d !== 0) return d
+      return legacyCfgUpdatedAt(b.cfg) - legacyCfgUpdatedAt(a.cfg)
+    })
+    const picked = candidates[0]
+
+    const merged = mergeKickoffLists(current, picked.cfg)
+    if (merged.added <= 0) return current
+
+    const next: RawRoutingCfg = { ...current, kickoffModes: merged.list, storageMigratedFrom: picked.key }
+    if (!Array.isArray(next.roles) || next.roles.length === 0) {
+      const roles = Array.isArray(picked.cfg.roles) ? picked.cfg.roles : []
+      if (roles.length) next.roles = roles
+    }
+    await orca.storage.set(STORAGE_KEY, next)
+    return next
+  } catch {
+    return current
+  }
+}
+
 async function loadConfig(orca: OrcaWorkerApi): Promise<RoutingConfig> {
   const env = await detectHostEnv()
-  const saved = await orca.storage.get(STORAGE_KEY)
-  if (saved && typeof saved === 'object' && Array.isArray((saved as RoutingConfig).roles)) {
-    const raw = saved as RoutingConfig
+  const savedRaw = await orca.storage.get(STORAGE_KEY)
+  if (savedRaw && typeof savedRaw === 'object' && Array.isArray((savedRaw as RoutingConfig).roles)) {
+    // 插件键被换过时，这里拿到的是新键的空存储——先尝试从旧键目录补一次
+    const raw = await migrateLegacyPluginStorage(orca, savedRaw as RawRoutingCfg)
     const kickoffModes = normalizeKickoffModes(raw.kickoffModes, raw.deepBrief)
     const deepBrief = kickoffModes.some((m) => m.id === DEFAULT_DEEP_ASK_ID && m.enabled)
     return {
-      roles: normalizeRoles(raw.roles, env),
+      roles: normalizeRoles(raw.roles as RoleRoute[], env),
       presetId: typeof raw.presetId === 'string' ? raw.presetId : 'custom',
       deepBrief,
       kickoffModes,
       updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString()
     }
   }
-  const initial = await makeAdaptiveDefault()
-  initial.kickoffModes = normalizeKickoffModes([], false)
-  initial.deepBrief = false
-  await orca.storage.set(STORAGE_KEY, initial)
-  return initial
+  const base = (await makeAdaptiveDefault()) as unknown as RawRoutingCfg
+  base.kickoffModes = []
+  base.deepBrief = false
+  const raw = await migrateLegacyPluginStorage(orca, base)
+  const kickoffModes = normalizeKickoffModes(raw.kickoffModes, raw.deepBrief)
+  await orca.storage.set(STORAGE_KEY, { ...raw, kickoffModes })
+  return {
+    roles: normalizeRoles((Array.isArray(raw.roles) ? raw.roles : []) as RoleRoute[], env),
+    presetId: typeof raw.presetId === 'string' ? raw.presetId : 'custom',
+    deepBrief: kickoffModes.some((m) => m.id === DEFAULT_DEEP_ASK_ID && m.enabled),
+    kickoffModes,
+    updatedAt: typeof raw.updatedAt === 'string' ? raw.updatedAt : new Date().toISOString()
+  }
 }
 
 /* ---------- 云端版本检测、全盘 Skill 扫描、遗漏雷达与一键补齐 ---------- */
@@ -2229,7 +2386,13 @@ function pruneDisabledTargetDirs(disabledNames: string[]): { ok: boolean; remove
       kickoffModes: normalizedModes,
       updatedAt: new Date().toISOString()
     }
-    await orca.storage.set(STORAGE_KEY, next)
+    // 保住一次性迁移标记，否则下次启动可能重复合并旧插件键的数据
+    const prevRaw = await orca.storage.get(STORAGE_KEY).catch(() => null)
+    const prevMark = prevRaw && typeof prevRaw === 'object' && !Array.isArray(prevRaw)
+      ? String((prevRaw as RawRoutingCfg).storageMigratedFrom || '').trim()
+      : ''
+    const payload: RawRoutingCfg = prevMark ? { ...next, storageMigratedFrom: prevMark } : next
+    await orca.storage.set(STORAGE_KEY, payload)
     orca.panels.post('routing.changed', next)
     return JSON.parse(JSON.stringify(next))
   })
