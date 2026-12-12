@@ -325,19 +325,6 @@
 
   window.__yeyePromptComposer = { composePrompt, getModePreviewData, DEEP_ASK_RULES };
 
-  function buildYaml() {
-    const active = state.roles.filter((r) => r.enabled !== false);
-    const q = (s) => String(s ?? '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
-    const lines = ['version: 1', 'roles:'];
-    for (const r of active) {
-      lines.push(`  ${r.id}:`);
-      lines.push(`    label: "${q(r.label)}"`);
-      lines.push(`    agent: "${q(r.agent)}"`);
-      lines.push(`    model: "${q(r.model)}"`);
-      if (r.effort && r.effort !== 'auto') lines.push(`    effort: "${q(r.effort)}"`);
-    }
-    return lines.join('\n');
-  }
 
   function flashButton(btn, labelText, stateClass) {
     const lbl = btn.querySelector('.btn-label');
@@ -462,14 +449,10 @@
     }
   }
 
-  function renderYaml() {
-    $('yamlCode').textContent = buildYaml();
-  }
 
   function renderAll() {
     syncHeaderButtons();
     renderRoles();
-    renderYaml();
   }
 
   function applyConfig(cfg) {
@@ -508,6 +491,45 @@
     }
   };
 
+  function modesByKind(kind) {
+    return state.kickoffModes.filter((m) => {
+      if (!m) return false;
+      if (kind === 'prompt') return m.kind === 'custom';
+      return m.kind === 'skill' || m.kind === 'builtin';
+    });
+  }
+
+  function kickoffItemHtml(m) {
+    const tagHtml = m.kind === 'builtin'
+      ? `<span class="kickoff-tag tag-skill">$orca-deep-ask</span>`
+      : m.kind === 'skill'
+        ? `<span class="kickoff-tag tag-skill">$${esc(m.skillSlug || '')}</span>`
+        : `<span class="kickoff-tag">自定义</span>`;
+    const copyBtnHtml = `<button type="button" class="kickoff-act-btn kickoff-copy-btn" data-kact="copy" data-kid="${esc(m.id)}" title="单独复制该条提示词">复制</button>`;
+    const actionsHtml = copyBtnHtml + (m.kind === 'builtin'
+      ? ''
+      : (m.kind === 'custom' ? `<button type="button" class="kickoff-act-btn" data-kact="edit" data-kid="${esc(m.id)}">编辑</button>` : '') +
+        `<button type="button" class="kickoff-act-btn" data-kact="del" data-kid="${esc(m.id)}">删</button>`);
+    return (
+      `<div class="kickoff-item${m.enabled ? ' is-on' : ''}" data-kid="${esc(m.id)}">` +
+        `<div class="kickoff-copy">` +
+          `<div class="kickoff-title-row">` +
+            `<span class="kickoff-title" data-ktitle="${esc(m.id)}" title="双击修改显示名称">${esc(m.title)}</span>` +
+            tagHtml +
+          `</div>` +
+          (m.hint ? `<span class="kickoff-hint">${esc(m.hint)}</span>` : '') +
+        `</div>` +
+        `<div class="kickoff-right">` +
+          actionsHtml +
+          `<label class="switch" aria-label="开关：${esc(m.title)}">` +
+            `<input type="checkbox" data-ktoggle="${esc(m.id)}"${m.enabled ? ' checked' : ''}>` +
+            `<span class="switch-track"></span>` +
+          `</label>` +
+        `</div>` +
+      `</div>`
+    );
+  }
+
   function renderKickoffModes() {
     const box = $('kickoffList');
     if (!box) return;
@@ -523,36 +545,35 @@
       return m;
     });
     if (migrated) scheduleAutoSave();
-    box.innerHTML = state.kickoffModes.map((m) => {
-      const tagHtml = m.kind === 'builtin'
-        ? `<span class="kickoff-tag tag-skill">$orca-deep-ask</span>`
-        : m.kind === 'skill'
-          ? `<span class="kickoff-tag tag-skill">$${esc(m.skillSlug || '')}</span>`
-          : `<span class="kickoff-tag">自定义</span>`;
-      const copyBtnHtml = `<button type="button" class="kickoff-act-btn kickoff-copy-btn" data-kact="copy" data-kid="${esc(m.id)}" title="单独复制该条提示词">复制</button>`;
-      const actionsHtml = copyBtnHtml + (m.kind === 'builtin'
-        ? ''
-        : (m.kind === 'custom' ? `<button type="button" class="kickoff-act-btn" data-kact="edit" data-kid="${esc(m.id)}">编辑</button>` : '') +
-          `<button type="button" class="kickoff-act-btn" data-kact="del" data-kid="${esc(m.id)}">删</button>`);
-      return (
-        `<div class="kickoff-item${m.enabled ? ' is-on' : ''}" data-kid="${esc(m.id)}">` +
-          `<div class="kickoff-copy">` +
-            `<div class="kickoff-title-row">` +
-              `<span class="kickoff-title" data-ktitle="${esc(m.id)}" title="双击修改显示名称">${esc(m.title)}</span>` +
-              tagHtml +
-            `</div>` +
-            (m.hint ? `<span class="kickoff-hint">${esc(m.hint)}</span>` : '') +
-          `</div>` +
-          `<div class="kickoff-right">` +
-            actionsHtml +
-            `<label class="switch" aria-label="开关：${esc(m.title)}">` +
-              `<input type="checkbox" data-ktoggle="${esc(m.id)}"${m.enabled ? ' checked' : ''}>` +
-              `<span class="switch-track"></span>` +
-            `</label>` +
-          `</div>` +
-        `</div>`
-      );
-    }).join('');
+
+    // 方框一：挂载提示词 —— 只放自定义提示词，与 Skill 挂载彻底分开
+    const prompts = modesByKind('prompt');
+    box.innerHTML = prompts.map(kickoffItemHtml).join('');
+    const emptyTip = $('promptEmptyTip');
+    if (emptyTip) emptyTip.hidden = prompts.length > 0;
+
+    // 方框三：挂载 Skill —— 只放 Skill（含内置），开关保持不变
+    const skillBox = $('skillMountList');
+    if (skillBox) {
+      const skills = modesByKind('skill');
+      skillBox.innerHTML = skills.length
+        ? skills.map(kickoffItemHtml).join('')
+        : '<p class="zone-empty-tip">还没有挂载 Skill。点「挂载 Skills」从本机已安装的 Skill 里挑一个。</p>';
+    }
+    syncUseSkillsBtn();
+  }
+
+  /** 「使用下面的 Skills」按钮：显示当前已开启（开关打开）的 Skill 个数 */
+  function syncUseSkillsBtn() {
+    const btn = $('useSkillsBtn');
+    if (!btn) return;
+    const on = modesByKind('skill').filter((m) => m.enabled);
+    const lbl = btn.querySelector('.btn-label');
+    if (lbl) lbl.textContent = on.length ? `使用下面的 Skills (${on.length})` : '使用下面的 Skills';
+    btn.disabled = on.length === 0;
+    btn.title = on.length
+      ? `复制当前已开启的 ${on.length} 个 Skill 调用清单`
+      : '下方没有打开开关的 Skill';
   }
 
   function updateRole(id, patch, reRender = true) {
@@ -577,7 +598,6 @@
     if (reRender) renderAll();
     else {
       syncHeaderButtons();
-      renderYaml();
     }
     scheduleAutoSave();
   }
@@ -839,6 +859,58 @@
     });
   }
   const CUSTOM_MODE_TEMPLATES = {
+    scaffold: {
+      title: '项目架构初始化',
+      hint: '新工作区建四件骨架：项目规则 / SESSION-STATE / CLAUDE / AGENTS',
+      prompt: [
+        '我现在已经进入一个新工程项目的工作区。',
+        '',
+        '请你先不要写业务代码，先帮我建立并完善本项目的协作架构。你可以主动询问我项目定位、使用对象、技术栈、启动方式、部署方式、数据库、仓库地址及禁止事项；一次只问一个关键问题，等我回答后再继续。',
+        '',
+        '请按以下顺序执行：',
+        '',
+        '1. 先检查当前工作区根目录已有文件和目录。',
+        '2. 判断这是新项目还是已有项目。',
+        '3. 如果发现已有 AGENTS.md、CLAUDE.md、README.md、项目交接文档或类似规则文件，先读取并提炼真实信息，不要覆盖原有有效内容。',
+        '4. 在当前工作区根目录建立或完善以下四个核心文件：',
+        '',
+        '- 【项目名】多Agent协作.md',
+        '  - 项目定位',
+        '  - 项目边界：负责什么、不负责什么',
+        '  - 技术栈与入口',
+        '  - 专属口径',
+        '  - 运维与部署',
+        '  - 禁止事项',
+        '',
+        '- SESSION-STATE.md',
+        '  - 现在做到哪',
+        '  - 已验证 / 未验证',
+        '  - 下一步',
+        '  - 卡点与失败尝试',
+        '',
+        '- CLAUDE.md',
+        '  - 写入适用于当前项目的 Claude 规则入口',
+        '  - 不要把完整规则正文重复复制进去',
+        '',
+        '- AGENTS.md',
+        '  - 写入当前项目真正需要的 Agent 规则正文',
+        '  - 不要只写一个无法解析的路径指针',
+        '  - 内容必须与项目规则和当前状态保持一致',
+        '',
+        '5. 所有文件使用 UTF-8 无 BOM、LF 换行。',
+        '6. 不编造技术栈、命令、数据库、账号、域名或部署信息；不知道的内容明确写“待补充”。',
+        '7. 不读取、不记录、不打印密码、令牌、数据库连接串、service_role key 或真实学生隐私信息。',
+        '8. 不删除、不移动、不覆盖已有用户文件；如果发现冲突，先询问我。',
+        '9. 完成后逐个检查四个文件是否存在，并报告：文件路径、文件大小、是否符合结构要求、哪些内容已经确认、哪些内容仍待我补充。',
+        '10. 最后更新 SESSION-STATE.md，记录本次初始化和验证证据。',
+        '',
+        '注意：',
+        '',
+        '- 你只操作当前工作区，不要假设任何固定的父级目录。',
+        '- 不要自动创建 GitHub 仓库、发布网站、连接数据库或执行破坏性操作。',
+        '- 如果缺少关键信息，先询问我，不要自行猜测。'
+      ].join('\n')
+    },
     review: {
       title: '严格代码复核',
       hint: '只找真问题，不夸不凑数，逐条给文件行号与证据',
@@ -855,6 +927,23 @@
       prompt: '请先定位报错或异常的真实根因，再一次性把同类源头隐患和上下游写入点彻底修干净；不要做表面打补丁，也不要顺手改动无关功能。'
     }
   };
+
+  if ($('copyScaffoldPromptBtn')) {
+    $('copyScaffoldPromptBtn').addEventListener('click', async () => {
+      const btn = $('copyScaffoldPromptBtn');
+      const tpl = CUSTOM_MODE_TEMPLATES.scaffold;
+      const text = composePrompt({
+        mode: 'single',
+        roles: state.roles,
+        kickoffModes: [{ id: 'builtin_scaffold', kind: 'custom', title: tpl.title, enabled: true, promptText: tpl.prompt }],
+        skillMap: state.localSkillMap
+      });
+      if (!text) return;
+      const res = await orcaApi.plugin.request('clipboard.copy', { text });
+      const ok = !!(res && res.ok);
+      flashButton(btn, ok ? '已复制 ✓' : '复制失败', ok ? 'state-ok' : 'state-danger');
+    });
+  }
 
   if ($('kickoffTplRow')) {
     $('kickoffTplRow').addEventListener('click', (e) => {
@@ -900,8 +989,9 @@
     });
   }
 
-  if ($('kickoffList')) {
-    $('kickoffList').addEventListener('change', (e) => {
+  // 两个列表（挂载提示词 / 挂载 Skill）都用 data-k* 标记，统一绑在容器上代理
+  if ($('dispatchHub')) {
+    $('dispatchHub').addEventListener('change', (e) => {
       const inp = e.target.closest('input[data-ktoggle]');
       if (!inp) return;
       const kid = inp.dataset.ktoggle;
@@ -912,7 +1002,7 @@
       scheduleAutoSave();
     });
 
-    $('kickoffList').addEventListener('click', async (e) => {
+    $('dispatchHub').addEventListener('click', async (e) => {
       const btn = e.target.closest('[data-kact]');
       if (!btn) return;
       const act = btn.dataset.kact;
@@ -967,7 +1057,7 @@
       }
     });
 
-    $('kickoffList').addEventListener('dblclick', (e) => {
+    $('dispatchHub').addEventListener('dblclick', (e) => {
       const titleEl = e.target.closest('.kickoff-title[data-ktitle]');
       if (!titleEl) return;
       const kid = titleEl.dataset.ktitle;
@@ -1003,7 +1093,7 @@
 
   /* 悬停 1000ms Hover Intent + Viewport Collision Clamping 完整提示词预览浮层 */
   (function initKickoffHoverPreview() {
-    const listEl = $('kickoffList');
+    const listEl = $('dispatchHub');
     const pop = $('deepBriefPreview');
     if (!listEl || !pop) return;
     const HOVER_INTENT_MS = 1500;
@@ -1116,6 +1206,34 @@
     flashButton($('copyBtn'), res && res.ok ? '已复制 ✓' : '复制失败', res && res.ok ? 'state-ok' : 'state-danger');
   });
 
+  // 使用下面的 Skills：只把已开开关的 Skill 调用清单复制出来（与「多Agent协作指令」完全独立）
+  if ($('useSkillsBtn')) {
+    $('useSkillsBtn').addEventListener('click', async () => {
+      const btn = $('useSkillsBtn');
+      const on = modesByKind('skill').filter((m) => m.enabled);
+      if (!on.length) {
+        flashButton(btn, '下方没有打开的 Skill', 'state-danger');
+        return;
+      }
+      const lines = [];
+      for (const m of on) {
+        if (m.kind === 'builtin' && m.skillSlug === 'orca-deep-ask') {
+          lines.push('$orca-deep-ask', '【开局硬门控：先完整执行 $orca-deep-ask 六条铁律，未获确认前不写代码、不改文件、不启动子代理】');
+          lines.push(...DEEP_ASK_RULES.map((r, i) => `${i + 1}. ${r}`));
+        } else if (m.kind === 'skill' && m.skillSlug) {
+          const live = state.localSkillMap[m.skillSlug];
+          lines.push(`$${m.skillSlug}`);
+          if (live && live.rawSnippet) lines.push(`【挂载模式：${m.title}（严格遵循 $${m.skillSlug}）】`, live.rawSnippet);
+          else if (m.hint) lines.push(`【挂载模式：${m.title}】${m.hint}`);
+        }
+        lines.push('');
+      }
+      const text = lines.join('\n').trim();
+      const res = await orcaApi.plugin.request('clipboard.copy', { text });
+      flashButton(btn, res && res.ok ? `已复制 ${on.length} 个 ✓` : '复制失败', res && res.ok ? 'state-ok' : 'state-danger');
+    });
+  }
+
   $('scanBtn').addEventListener('click', async () => {
     const btn = $('scanBtn');
     btn.classList.add('spin');
@@ -1133,53 +1251,6 @@
       btn.classList.remove('spin');
     }
   });
-
-  if ($('createProjectBtn')) {
-    $('createProjectBtn').addEventListener('click', () => {
-      const drawer = $('projectScaffoldDrawer');
-      if (drawer) drawer.hidden = !drawer.hidden;
-      if (drawer && !drawer.hidden) $('projectNameInput').focus();
-    });
-    $('cancelProjectScaffoldBtn').addEventListener('click', () => {
-      $('projectScaffoldDrawer').hidden = true;
-      $('projectScaffoldResult').hidden = true;
-    });
-    $('runProjectScaffoldBtn').addEventListener('click', async () => {
-      const btn = $('runProjectScaffoldBtn');
-      const result = $('projectScaffoldResult');
-      const name = String($('projectNameInput').value || '').trim();
-      if (!name) {
-        result.hidden = false;
-        result.textContent = '请先填写项目文件夹名。';
-        return;
-      }
-      btn.disabled = true;
-      btn.querySelector('.btn-label').textContent = '生成中…';
-      result.hidden = false;
-      result.classList.remove('state-ok', 'state-danger');
-      result.textContent = '正在创建四件架构文件、生成正文版 AGENTS.md 并校验…';
-      try {
-        const res = await orcaApi.plugin.request('project.createScaffold', {
-          projectName: name,
-          wantGit: $('projectGitInput').checked
-        });
-        if (res && res.ok) {
-          result.textContent = `已完成：\n${res.projectPath}\n\n${res.output || '脚手架与校验已通过。'}\n\n下一步：填写项目规则 6 段真实信息，再重生成 AGENTS.md。`;
-          result.classList.add('state-ok');
-          $('projectNameInput').value = '';
-        } else {
-          result.textContent = `未创建：${(res && (res.error || res.output)) || '未知错误'}`;
-          result.classList.add('state-danger');
-        }
-      } catch (err) {
-        result.textContent = `调用失败：${err && err.message ? err.message : String(err)}`;
-        result.classList.add('state-danger');
-      } finally {
-        btn.disabled = false;
-        btn.querySelector('.btn-label').textContent = '立即生成';
-      }
-    });
-  }
 
   function countAvailableUpdates(upd) {
     let n = 0;
@@ -1735,7 +1806,9 @@
   function renderUpdates(upd) {
     state.lastUpd = upd;
     if (upd && upd.localVersion && $('verLabel')) {
-      $('verLabel').textContent = `版本 ${upd.localVersion}`;
+      // 版本号放在顶部「检查更新」旁，只显示版本号本身，标签放到 title 里
+      $('verLabel').textContent = `v${upd.localVersion}`;
+      $('verLabel').title = `当前插件版本 ${upd.localVersion}`;
     }
     if (upd && upd.autoInstalledCore && $('checkUpdBtn')) {
       flashButton($('checkUpdBtn'), '已自动配齐 Skill ✓', 'state-ok');
@@ -1913,26 +1986,6 @@
     }
   });
 
-  $('copyYamlBtn').addEventListener('click', async () => {
-    const res = await orcaApi.plugin.request('clipboard.copy', { text: buildYaml() });
-    flashButton($('copyYamlBtn'), res && res.ok ? '已复制 ✓' : '复制失败', res && res.ok ? 'state-ok' : 'state-danger');
-  });
-
-  $('exportYamlBtn').addEventListener('click', async () => {
-    if (!orcaApi.files || !orcaApi.files.saveAs) return;
-    try {
-      const res = await orcaApi.files.saveAs({
-        suggestedName: 'agent-routing.yaml',
-        mimeType: 'text/yaml',
-        data: buildYaml()
-      });
-      if (res && res.status === 'saved') {
-        flashButton($('exportYamlBtn'), '已导出 ✓', 'state-ok');
-      }
-    } catch {
-      // cancelled
-    }
-  });
 
   async function requestWithRetry(name, input, tries = 3) {
     let lastErr;

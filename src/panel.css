@@ -293,23 +293,141 @@ html.light .tab-btn.active {
 }
 /* Kickoff Modes Panel (Dual-Track: Builtin / Mounted Skill / Custom) */
 .kickoff-panel {
-  margin-top: 10px;
+  margin-top: 0;
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
-
-.project-scaffold-panel {
-  margin-top: 12px;
-  padding: 12px 14px;
-  border: 1px solid var(--line, rgba(255,255,255,.12));
+/* ===== 派活与提示词：总方框 + 两个子分区 ===== */
+.dispatch-hub {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
   border-radius: 14px;
-  background: rgba(255,255,255,.035);
+  border: 1px solid var(--border);
+  background: var(--card-muted);
 }
-.project-scaffold-head { display:flex; align-items:center; justify-content:space-between; gap:10px; }
-.project-option { display:flex; align-items:center; gap:8px; margin:10px 0; color:var(--muted); font-size:12px; }
-.project-option input { accent-color: var(--acc); }
-.project-scaffold-result { margin:10px 0 0; max-height:160px; overflow:auto; white-space:pre-wrap; color:var(--muted); font-size:11px; line-height:1.55; }
+.hub-zone {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.hub-zone-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.hub-zone-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.hub-zone-sub {
+  font-weight: 400;
+  opacity: 0.78;
+}
+.hub-divider {
+  height: 1px;
+  background: var(--border);
+  opacity: 0.75;
+  margin: 0 2px;
+}
+/* 两个同级别主操作按钮：同尺寸不同色 */
+.btn-duo {
+  flex: 1 1 0 !important;
+  min-width: 0;
+}
+.btn-violet {
+  border: 0 !important;
+  background: linear-gradient(135deg, #a855f7, #7c3aed) !important;
+  color: #fff !important;
+  box-shadow: 0 6px 18px -6px rgb(168 85 247 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.28) !important;
+}
+.btn-violet:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.btn-violet.state-ok {
+  background: var(--lg-on, #30d158) !important;
+  box-shadow: 0 6px 18px -6px rgb(48 209 88 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.28) !important;
+}
+.btn-violet.confirm-del,
+.btn-violet.state-danger {
+  background: var(--lg-destructive, #ff4245) !important;
+  box-shadow: 0 6px 18px -6px rgb(255 66 69 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.28) !important;
+}
+
+/* 「使用下面的 Skills」：与「多Agent协作指令」同级别尺寸，但用青色区分 */
+.btn-teal {
+  border: 0 !important;
+  background: linear-gradient(135deg, #14b8a6, #0d9488) !important;
+  color: #fff !important;
+  box-shadow: 0 6px 18px -6px rgb(20 184 166 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.28) !important;
+}
+.btn-teal:hover:not(:disabled) {
+  filter: brightness(1.08);
+}
+.btn-teal:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btn-teal.state-ok {
+  background: var(--lg-on, #30d158) !important;
+  box-shadow: 0 6px 18px -6px rgb(48 209 88 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.28) !important;
+}
+.btn-teal.state-danger {
+  background: var(--lg-destructive, #ff4245) !important;
+  box-shadow: 0 6px 18px -6px rgb(255 66 69 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.28) !important;
+}
+
+/* 顶部主按钮区：项目架构初始化 + 多Agent协作指令 */
+.hero-actions {
+  margin-bottom: 10px;
+}
+
+/* 版本号徽章：紧贴「检查更新」按钮左侧 */
+.ver-badge {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  line-height: 1;
+  padding: 4px 7px;
+  border-radius: 999px;
+  color: var(--muted);
+  border: 1px solid var(--border);
+  background: rgb(255 255 255 / 0.04);
+  white-space: nowrap;
+  flex: none;
+}
+html[data-theme="light"] .ver-badge {
+  background: rgb(0 0 0 / 0.04);
+}
+
+/* 三个方框内的空态提示 */
+.zone-empty-tip {
+  margin: 0;
+  padding: 10px 2px;
+  font-size: 11px;
+  color: var(--dim);
+  line-height: 1.6;
+}
+.zone-empty-tip[hidden] {
+  display: none;
+}
+
+/* 任务分工嵌套在方框内时不再重复加外边距 */
+.roles-zone > .roles-list {
+  margin-top: 8px;
+}
+html[data-theme="light"] .dispatch-hub {
+  background: rgb(0 0 0 / 0.025);
+}
 .kickoff-head {
   display: flex;
   align-items: center;
