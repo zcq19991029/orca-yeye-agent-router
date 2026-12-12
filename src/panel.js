@@ -1,4 +1,4 @@
-﻿(function () {
+(function () {
   const orcaApi = window.orca;
   const FALLBACK_AGENTS = [
     { id: 'antigravity', name: 'Antigravity', isDefault: true },
