@@ -2310,6 +2310,8 @@ try {
   });
 
   // ========== 规则库模块（纯本地自定义，不内置任何私人规则） ==========
+  const $ = (id) => document.getElementById(id);
+  const orcaApi = window.orca;
   const RULES_STORAGE_KEY = 'yeye_rules_v1';
   let ruleFilter = 'all';
   let editingRuleId = null;
@@ -2340,13 +2342,26 @@ try {
 
   async function hydrateRulesFromWorker() {
     try {
+      if (!orcaApi || !orcaApi.plugin) return;
       const res = await orcaApi.plugin.request('rules.load', {});
-      if (res && res.ok && Array.isArray(res.rules) && res.rules.length > 0) {
+      if (res && res.ok && Array.isArray(res.rules)) {
         rulesCache = res.rules;
         try { localStorage.setItem(RULES_STORAGE_KEY, JSON.stringify(rulesCache)); } catch {}
         renderRules();
+      } else {
+        const emptyEl = $('ruleEmptyTip');
+        if (emptyEl) {
+          emptyEl.hidden = false;
+          emptyEl.textContent = '规则库加载失败：' + ((res && res.error) || 'Worker 未返回有效列表');
+        }
       }
-    } catch { /* ignore */ }
+    } catch (err) {
+      const emptyEl = $('ruleEmptyTip');
+      if (emptyEl) {
+        emptyEl.hidden = false;
+        emptyEl.textContent = '规则库 RPC 异常：' + (err && err.message ? err.message : String(err));
+      }
+    }
   }
 
   function getMountedRulesText() {

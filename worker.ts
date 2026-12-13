@@ -23,7 +23,7 @@ const SITE_ORIGIN = 'https://zcq1029zjy1216.cn'
 const API_KEY = 'sb_publishable_FcVnLx3TNrj6HnbgarYnRw_DW4-yFzd'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.13-0035'
+const LOCAL_PLUGIN_VERSION = '2026.12.13-0045'
 
 const ORCA_BUILTIN_SLUGS = new Set([
   'orca-cli',
@@ -2228,8 +2228,8 @@ async function applyPluginUpdate(
   try {
     await downloadAndExtractZip(resolveFullUrl(zipUrl), destDir)
 
-    // 优先走 orca plugin update：同源目录且权限未变时自动保留授权（approval: kept），一步直接更新生效
-    const updRes = await runShell(`${orcaBin} plugin update "${pluginKey}" --json`, 25_000)
+    // 本地路径插件用 orca plugin install <destDir> --json 重算 contentHash 并保留授权（approval: kept）
+    const updRes = await runShell(`${orcaBin} plugin install "${destDir}" --json`, 25_000)
     type CliResp = {
       ok?: boolean
       error?: { code?: string; message?: string; data?: { approvalFingerprint?: string; command?: string } }
