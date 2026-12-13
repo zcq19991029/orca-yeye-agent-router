@@ -791,12 +791,37 @@
     const skipTip = mountedHits.length
       ? `<div class="kickoff-hint mount-picker-hint">另有 ${mountedHits.length} 项已挂载：${esc(mountedHits.map((s) => s.slug).join('、'))}（已在上方开关列表，不会重复出现）</div>`
       : '';
+    const BUILTIN_CN_DESC = {
+      'generative_ui': ['交互式界面生成', '在聊天内或独立产物中渲染交互式 HTML 图表、可视化看板、控件与教学演示'],
+      'document_deliverables': ['文档交付物生成', '生成高质量结构化报告、方案、手册等可交付文档'],
+      'ego-browser': ['Ego 浏览器自动化', '使用带登录态的 Chromium 浏览器打开网页、填表、截图、抓数与 QA 验收'],
+      'orca-cli': ['Orca CLI 工作树与终端', '操作 Orca 工作树、文件夹上下文、终端、自动化与内置浏览器'],
+      'orca-computer-use': ['后台操控桌面软件', '通过无障碍树在后台点击、输入、截图操作本地原生软件和外部浏览器，不抢键鼠'],
+      'orchestration': ['Orca 多 Agent 编排', '在独立 Orca 工作树中拉起多个 Agent（如 Codex / Claude）并行协作并回收结果'],
+      'orca-per-workspace-env': ['工作区环境配方', '配置与排障 Orca 按工作区隔离的容器/沙箱/VM 运行环境配方'],
+      'run-workflow': ['Python 多 Agent 工作流', '编写并运行 Python 编排脚本，扇出并行调度大量 Agent 与工具任务'],
+      'agy-customizations': ['Antigravity 自定义指南', '创建与排查 Antigravity 的 Skill、规则、插件、Hook 与 MCP 服务'],
+      'antigravity-guide': ['Antigravity 使用手册', 'Antigravity CLI、IDE、快捷键与配置体系速查'],
+      'conversations': ['会话管理接口', '通过本地 HTTP 接口列出、新建、重命名、归档、置顶或删除对话'],
+      'mcp-app-development': ['MCP 应用开发', '开发、调试与接入 Model Context Protocol (MCP) 工具与服务'],
+      'match-settings-to-the-task': ['按任务匹配配置', '根据当前任务复杂度自动匹配合适的模型与运行参数'],
+      'migrate-agent-settings': ['迁移 Agent 配置', '将旧版 Agent 配置与规则迁移到新版格式'],
+      'migrate-workflows': ['迁移旧版工作流', '将旧版静态工作流文件迁移为新版动态工作流'],
+      'native_swarm': ['原生蜂群协作', '启动多 Agent 共享消息板协作蜂群，分工处理大型任务'],
+      'native_swarm_coordination': ['蜂群协调调度', '协调多 Agent 蜂群成员分工、状态同步与成果合并'],
+      'swarm_monitor': ['蜂群监控巡检', '定时巡检蜂群是否卡住并唤醒对应成员推进'],
+      'swarm_pane': ['蜂群总览面板', '维护蜂群 UI 总览的目标、任务分组与进度时间线'],
+      'quiz-pages-release': ['题库 Pages 发布', '发布本地 GitHub Pages 刷题应用并校验缓存版本与线上可见版本']
+    };
     box.innerHTML = skipTip + list.map((s) => {
-      const tip = [s.title || s.slug, `$${s.slug}`, s.desc || s.summary || ''].filter(Boolean).join('\n');
+      const cn = BUILTIN_CN_DESC[s.slug];
+      const dispName = (cn && cn[0]) || s.title || s.slug;
+      const dispDesc = (cn && cn[1]) || s.desc || s.summary || '';
+      const tip = [dispName, `$${s.slug}`, dispDesc].filter(Boolean).join('\n');
       return (
         `<button type="button" class="kickoff-skill-opt" data-mount-slug="${esc(s.slug)}" title="${esc(tip)}">` +
           `<span class="kickoff-skill-opt-meta">` +
-            `<span class="kickoff-skill-opt-name">${esc(s.title || s.slug)}</span>` +
+            `<span class="kickoff-skill-opt-name">${esc(dispName)}</span>` +
             `<span class="kickoff-skill-opt-slug">$${esc(s.slug)}</span>` +
           `</span>` +
           `<span class="kickoff-mini-btn">挂载</span>` +
