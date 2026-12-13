@@ -23,7 +23,7 @@ const SITE_ORIGIN = 'https://zcq1029zjy1216.cn'
 const API_KEY = 'sb_publishable_FcVnLx3TNrj6HnbgarYnRw_DW4-yFzd'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.13-0105'
+const LOCAL_PLUGIN_VERSION = '2026.12.13-0110'
 
 const ORCA_BUILTIN_SLUGS = new Set([
   'orca-cli',

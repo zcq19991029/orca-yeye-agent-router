@@ -1817,7 +1817,7 @@
     if ($('cntGithub')) $('cntGithub').textContent = String(githubCnt);
     if ($('sfUpd')) $('sfUpd').textContent = String(catalog.filter((x) => x.status === 'update_available').length);
     // 「GitHub 索引」= 网站收录、指向 GitHub 仓库的条目（网站已不含 ZIP，只有引用）
-    $('sfComm').textContent = String(catalog.filter((x) => x.originTag === 'community' || x.source === 'community').length);
+    if ($('sfComm')) $('sfComm').textContent = String(catalog.filter((x) => x.originTag === 'community' || x.source === 'community').length);
 
     const kw = state.skillQuery.trim().toLowerCase();
     const filtered = catalog.filter((it) => {
