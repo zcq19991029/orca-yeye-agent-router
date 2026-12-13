@@ -2377,3 +2377,34 @@ html[data-theme="light"] .hero-upd-btn.state-updating {
   gap: 4px;
   flex-shrink: 0;
 }
+
+
+/* ========== 规则编辑弹窗毛玻璃防渗透 + 深色下拉修复 + 拖拽导入 ========== */
+#ruleModalBackdrop.modal-backdrop {
+  background: rgba(6, 10, 18, 0.76);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+.rule-modal-card {
+  background: rgba(16, 20, 30, 0.94) !important;
+  backdrop-filter: blur(22px) saturate(140%);
+  -webkit-backdrop-filter: blur(22px) saturate(140%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.55);
+}
+.rule-modal-card.rule-modal-drop-active {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.35), 0 20px 48px rgba(0, 0, 0, 0.55);
+}
+#ruleScopeSelect,
+#ruleScopeSelect option {
+  background-color: #151924;
+  color: #f1f5f9;
+  color-scheme: dark;
+}
+.rule-modal-content-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}

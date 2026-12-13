@@ -2511,7 +2511,9 @@ try {
       if (act === 'copy') {
         const res = await orcaApi.plugin.request('clipboard.copy', { text: rules[idx].content || '' });
         const ok = !!(res && res.ok);
-        flashButton(btn, ok ? '已复制' : '失败', ok ? 'state-ok' : 'state-danger');
+        const orig = btn.textContent;
+        btn.textContent = ok ? '已复制 ✓' : '复制失败';
+        setTimeout(() => { btn.textContent = orig; }, 1400);
       } else if (act === 'edit') {
         openRuleModal(rules[idx]);
       } else if (act === 'del') {
@@ -2564,6 +2566,44 @@ try {
       saveRules(rules);
       closeRuleModal();
       renderRules();
+    });
+  }
+  // 编辑规则弹窗内支持点击选择 & 拖拽 .md 文件直接覆盖正文
+  async function loadMdIntoModal(file) {
+    if (!file) return;
+    const text = await file.text();
+    if ($('ruleContentInput')) $('ruleContentInput').value = text;
+    if ($('ruleNameInput') && !$('ruleNameInput').value.trim()) {
+      $('ruleNameInput').value = String(file.name || '').replace(/\.(md|markdown|txt)$/i, '').trim();
+    }
+  }
+  if ($('ruleModalImportBtn') && $('ruleModalFileInput')) {
+    $('ruleModalImportBtn').addEventListener('click', () => $('ruleModalFileInput').click());
+    $('ruleModalFileInput').addEventListener('change', async (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (f) await loadMdIntoModal(f);
+      e.target.value = '';
+    });
+  }
+  const modalCardEl = document.querySelector('#ruleModalBackdrop .rule-modal-card');
+  if (modalCardEl) {
+    ['dragenter', 'dragover'].forEach((ev) => {
+      modalCardEl.addEventListener(ev, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        modalCardEl.classList.add('rule-modal-drop-active');
+      });
+    });
+    ['dragleave', 'drop'].forEach((ev) => {
+      modalCardEl.addEventListener(ev, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        modalCardEl.classList.remove('rule-modal-drop-active');
+      });
+    });
+    modalCardEl.addEventListener('drop', async (e) => {
+      const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      if (f) await loadMdIntoModal(f);
     });
   }
   renderRules();
