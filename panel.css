@@ -2352,6 +2352,10 @@ html[data-theme="light"] .hero-upd-btn.state-updating {
   align-items: center;
   min-width: 0;
 }
+.rule-card-top .rule-badge {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 .rule-card-name {
   font-size: 12.5px;
   font-weight: 600;
