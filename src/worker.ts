@@ -23,7 +23,7 @@ const SITE_ORIGIN = 'https://zcq1029zjy1216.cn'
 const API_KEY = 'sb_publishable_FcVnLx3TNrj6HnbgarYnRw_DW4-yFzd'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.13-0075'
+const LOCAL_PLUGIN_VERSION = '2026.12.13-0080'
 
 const ORCA_BUILTIN_SLUGS = new Set([
   'orca-cli',
@@ -1595,8 +1595,13 @@ async function checkCloudUpdates(orca: OrcaWorkerApi): Promise<UpdatesCheckResul
       // 因此 GitHub 来源优先比较 .source.json 记录的 sha；没有 sha 记录时才退回版本号比较。
       const remoteSha = String(it.latest_sha || '').trim()
       const localSha = loc ? String((loc as { localSha?: string }).localSha || '').trim() : ''
+      const localGhRepo = loc ? String((loc as { githubRepo?: string }).githubRepo || '').trim().toLowerCase() : ''
+      const migratedToIndependentRepo = Boolean(localGhRepo && ghRepo && localGhRepo !== ghRepo.toLowerCase())
       let hasUpdate: boolean
-      if (ghSource && remoteSha && localSha) {
+      if (migratedToIndependentRepo) {
+        // 本地已迁移到独立 Skill 仓库（如 zcq19991029/yeye-skill-*），跳过旧社区仓库比对，避免拉取已删除的旧仓库报 404
+        hasUpdate = false
+      } else if (ghSource && remoteSha && localSha) {
         hasUpdate = remoteSha !== localSha
       } else {
         hasUpdate = Boolean(localVer && compareVersion(remoteVer, localVer) > 0)
