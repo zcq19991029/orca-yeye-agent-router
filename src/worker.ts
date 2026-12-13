@@ -23,7 +23,7 @@ const SITE_ORIGIN = 'https://zcq1029zjy1216.cn'
 const API_KEY = 'sb_publishable_FcVnLx3TNrj6HnbgarYnRw_DW4-yFzd'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.13-0095'
+const LOCAL_PLUGIN_VERSION = '2026.12.13-0100'
 
 const ORCA_BUILTIN_SLUGS = new Set([
   'orca-cli',
@@ -1557,13 +1557,12 @@ async function checkCloudUpdates(orca: OrcaWorkerApi): Promise<UpdatesCheckResul
         }
       }
     } else if (it.kind === 'skill') {
-      handledSlugs.add(it.slug)
-      let loc = localMap.get(it.slug)
-
       // 网站只给 GitHub 引用时，来源以 github 字段为准；zip_url 可能为空。
       const ghRepo = String(it.github_repo || '').trim()
-      // 过滤已废弃删除的旧合集仓库 zcq19991029/yeye-skills（含旧名 powerpoint-live-builder 与拆散的 teach-1~4）
+      // 过滤已废弃删除的旧合集仓库 zcq19991029/yeye-skills（必须放在 handledSlugs.add 之前，让本地新独立仓库由第二段正常扫描展示）
       if (ghRepo.toLowerCase() === 'zcq19991029/yeye-skills') continue
+      handledSlugs.add(it.slug)
+      let loc = localMap.get(it.slug)
       const ghSource = Boolean(ghRepo)
       const srcType: 'github' | 'community' = ghSource ? 'github' : 'community'
       // GitHub 引用没有语义化版本，用 latest_sha 当远端版本标识。
