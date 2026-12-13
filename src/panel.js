@@ -2511,7 +2511,9 @@ try {
       if (act === 'copy') {
         const res = await orcaApi.plugin.request('clipboard.copy', { text: rules[idx].content || '' });
         const ok = !!(res && res.ok);
-        flashButton(btn, ok ? '已复制' : '失败', ok ? 'state-ok' : 'state-danger');
+        const orig = btn.textContent;
+        btn.textContent = ok ? '已复制 ✓' : '复制失败';
+        setTimeout(() => { btn.textContent = orig; }, 1400);
       } else if (act === 'edit') {
         openRuleModal(rules[idx]);
       } else if (act === 'del') {
