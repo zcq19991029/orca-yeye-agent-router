@@ -1380,8 +1380,8 @@
       // 有待更新：按钮进入「待更新」常驻态，不再弹回「检查更新」。
       // 此时按钮的点击语义变成「执行更新」，由 checkUpdBtn 的 updReady 分支接管。
       btn.dataset.updReady = '1';
-      btn.dataset.origLabel = `待更新 (${n})`;
-      if (lbl) lbl.textContent = `待更新 (${n})`;
+      btn.dataset.origLabel = '更新到最新版';
+      if (lbl) lbl.textContent = '更新到最新版';
       btn.classList.add('state-update');
       btn.title = `发现 ${n} 项新版本，点击即从 GitHub 拉取并同步到本机各 Agent`;
     } else {
@@ -1471,7 +1471,7 @@
           refreshed.skillUpdates.filter((s) => s.hasUpdate).forEach((s) => names.push(s.slug || s.name || 'Skill'));
         }
         btn.title = `仍有未更新项：${names.join('、')}（共 ${after} 项）`;
-        flashButton(btn, `待更新 (${after})`, 'state-update');
+        flashButton(btn, '更新到最新版', 'state-update');
       } else {
         flashButton(btn, '已是最新 ✓', 'state-ok');
       }
