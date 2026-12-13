@@ -23,7 +23,7 @@ const SITE_ORIGIN = 'https://zcq1029zjy1216.cn'
 const API_KEY = 'sb_publishable_FcVnLx3TNrj6HnbgarYnRw_DW4-yFzd'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.08-1315'
+const LOCAL_PLUGIN_VERSION = '2026.12.13-0015'
 
 const ORCA_BUILTIN_SLUGS = new Set([
   'orca-cli',
@@ -2468,5 +2468,24 @@ function pruneDisabledTargetDirs(disabledNames: string[]): { ok: boolean; remove
 
   orca.panels.handle('clipboard.copy', async ({ text }) => {
     return writeSystemClipboard(String(text ?? ''))
+  })
+
+  orca.panels.handle('rules.load', async () => {
+    try {
+      const saved = await orca.storage.get('rules_v1')
+      return { ok: true, rules: Array.isArray(saved) ? saved : [] }
+    } catch {
+      return { ok: false, rules: [] }
+    }
+  })
+
+  orca.panels.handle('rules.save', async ({ rules }) => {
+    try {
+      const arr = Array.isArray(rules) ? rules : []
+      await orca.storage.set('rules_v1', arr)
+      return { ok: true }
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    }
   })
 }

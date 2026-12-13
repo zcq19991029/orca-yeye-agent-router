@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>夜夜 Agent 工作台</title>
+<link rel="stylesheet" href="./panel.css">
+<link rel="stylesheet" href="./hx-glisse.css">
+</head>
+<body>
+  <div id="app" class="app">
+    <nav class="top-tabs lg-segments lg-glass" data-lg-refract data-lg-bend="18" role="tablist" aria-label="功能切换">
+      <div id="tabIndicator" class="lg-segment-thumb" aria-hidden="true"></div>
+      <button id="tabDispatch" type="button" class="tab-btn active" data-tab="dispatch" role="tab" aria-selected="true">
+        <span>夜夜 Agent 工作台</span>
+      </button>
+      <button id="tabSkills" type="button" class="tab-btn" data-tab="skills" role="tab" aria-selected="false">
+        <span>Skill 管家</span>
+        <span id="skillsBadge" class="tab-badge" hidden></span>
+      </button>
+      <button id="tabRules" type="button" class="tab-btn" data-tab="rules" role="tab" aria-selected="false">
+        <span>规则库</span>
+      </button>
+    </nav>
+
+    <!-- ========== TAB 1: 派活与提示词 ========== -->
+    <div id="paneDispatch" class="tab-pane">
+      <header class="hero-card lg-glass" data-lg-refract data-lg-bend="14">
+        <!-- 顶部主按钮区：项目架构初始化（开新窗口用） -->
+        <!-- 顶部主按钮区：新窗口开局用的两个同级按钮 -->
+        <div class="action-bar hero-actions">
+          <button id="copyScaffoldPromptBtn" type="button" class="btn btn-violet btn-duo" data-orig-label="项目架构初始化" title="复制「项目架构初始化」提示词：用于一个全新的空工作区，由 AI 询问你并补齐四件骨架（项目规则 / SESSION-STATE / CLAUDE / AGENTS）。本插件不创建任何文件夹、不假设固定路径。">
+            <span class="btn-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 12v4"/><path d="M10 14h4"/></svg>
+            </span>
+            <span class="btn-label">项目架构初始化</span>
+          </button>
+          <button id="copyStarterPromptBtn" type="button" class="btn btn-sky btn-duo" data-orig-label="开局通用提示词" title="复制「开局通用提示词」：用于已经有规则文件和交接文档的项目，新窗口接手继续做或开始新任务前先读规则、定位文件、确认范围。">
+            <span class="btn-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h4a2 2 0 0 1 2 2v4"/><path d="M21 4l-8 8"/><path d="M9 20H5a2 2 0 0 1-2-2v-4"/><path d="M3 20l8-8"/><path d="M12 3v3"/><path d="M12 18v3"/></svg>
+            </span>
+            <span class="btn-label">开局通用提示词</span>
+          </button>
+        </div>
+
+        <section class="dispatch-hub lg-glass" id="dispatchHub" aria-label="派活与提示词">
+          <!-- 分区一：挂载提示词（自定义提示词库，独立于多Agent协作指令） -->
+          <div class="hub-zone" id="zonePrompts">
+            <section class="kickoff-panel" id="kickoffPanel" aria-label="挂载提示词">
+              <div class="kickoff-head">
+                <span class="kickoff-head-title zone-tone-prompt">挂载提示词</span>
+              </div>
+              <div class="action-bar zone-cta-bar">
+                <button id="addCustomModeBtn" type="button" class="btn btn-amber btn-duo" data-orig-label="添加提示词" title="把常用的固定要求存成一条提示词">
+                  <span class="btn-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                  </span>
+                  <span class="btn-label">添加提示词</span>
+                </button>
+              </div>
+              <p class="zone-empty-tip" id="promptEmptyTip">还没有提示词，点「添加提示词」新建一条。</p>
+              <div id="kickoffList" class="kickoff-list"></div>
+
+              <div id="kickoffCustomDrawer" class="kickoff-drawer" hidden>
+                <div class="kickoff-drawer-tip">把平时经常发给 AI 的固定要求保存成一条提示词，点「复制」随时单独发。</div>
+                <div class="kickoff-tpl-row" id="kickoffTplRow">
+                  <span class="kickoff-tpl-label">点选示例：</span>
+                  <button type="button" class="kickoff-tpl-chip" data-ktpl="review">严格代码复核</button>
+                  <button type="button" class="kickoff-tpl-chip" data-ktpl="release">发版前自检</button>
+                  <button type="button" class="kickoff-tpl-chip" data-ktpl="bugfix">只修根因不乱改</button>
+                  <button type="button" class="kickoff-tpl-chip" data-ktpl="scaffold">项目架构初始化</button>
+                </div>
+                <input id="customModeId" type="hidden" value="">
+                <input id="customModeTitle" type="text" class="kickoff-input" placeholder="起个名字（如：发版前自检、严格代码复核）">
+                <input id="customModeHint" type="text" class="kickoff-input" placeholder="列表里显示的一句话备注（可不填）">
+                <textarea id="customModePrompt" class="kickoff-textarea" rows="4" placeholder="把你平时发给 AI 的要求写在这里，保存后点卡片上的「复制」就能直接用…"></textarea>
+                <div class="kickoff-drawer-actions">
+                  <button id="saveCustomModeBtn" type="button" class="btn btn-sm btn-primary"><span class="btn-label">保存提示词</span></button>
+                  <button id="cancelCustomModeBtn" type="button" class="btn btn-sm btn-ghost"><span class="btn-label">取消</span></button>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div class="hub-divider" aria-hidden="true"></div>
+
+          <!-- 分区二：多Agent任务拆分（分工表 + 协作指令按钮 + 重扫本机 Agent） -->
+          <div class="hub-zone" id="zoneSplit">
+            <div class="hub-zone-head">
+              <span class="hub-zone-title zone-tone-split">多Agent任务拆分</span>
+              <button id="scanBtn" type="button" class="btn btn-xs btn-outline scan-inline" data-orig-label="重扫本机 Agent" title="重新识别本机已安装的 Agent 与可用模型，更新下方分工卡片的可选项">
+                <span class="btn-label">重扫本机 Agent</span>
+              </button>
+            </div>
+            <div class="action-bar">
+              <button id="copyBtn" type="button" class="btn btn-primary btn-duo" data-orig-label="多Agent协作指令" title="只复制下方任务分工表，不含提示词与 Skill">
+                <span class="btn-ico" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
+                </span>
+                <span class="btn-label">多Agent协作指令</span>
+              </button>
+            </div>
+            <section id="rolesBox" class="roles-zone" aria-label="子代理分工">
+              <div id="rolesList" class="roles-list"></div>
+              <button id="addRoleBtn" type="button" class="add-role-btn lg-glass">
+                <span>＋ 新建自定义任务</span>
+              </button>
+            </section>
+          </div>
+
+          <div class="hub-divider" aria-hidden="true"></div>
+
+          <!-- 分区三：挂载 Skill（安装 skill + 使用已开启的 skill） -->
+          <div class="hub-zone" id="zoneSkills">
+            <div class="hub-zone-head">
+              <span class="hub-zone-title zone-tone-skill">挂载 Skill</span>
+            </div>
+            <div class="action-bar zone-cta-bar">
+              <button id="mountSkillBtn" type="button" class="btn btn-emerald btn-duo" data-orig-label="挂载 Skills" title="从本机已安装的 Skill 中挑一个挂载到这里的开关列表">
+                <span class="btn-ico" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                </span>
+                <span class="btn-label">挂载 Skills</span>
+              </button>
+              <button id="useSkillsBtn" type="button" class="btn btn-teal btn-duo" data-orig-label="使用下面的 Skills" title="复制下方已打开开关的 Skill 调用清单">
+                <span class="btn-ico" aria-hidden="true">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+                </span>
+                <span class="btn-label">使用下面的 Skills</span>
+              </button>
+            </div>
+            <div id="skillMountList" class="kickoff-list skill-mount-list"></div>
+
+            <div id="kickoffSkillDrawer" class="kickoff-drawer" hidden>
+              <div class="kickoff-drawer-top">
+                <input id="kickoffSkillSearch" type="search" class="kickoff-input" placeholder="搜索本机已安装 Skill 挂载为开关项…">
+                <button id="closeSkillDrawerBtn" type="button" class="kickoff-mini-btn">收起</button>
+              </div>
+              <div id="kickoffSkillPicker" class="kickoff-skill-picker"></div>
+            </div>
+          </div>
+        </section>
+      </header>
+    </div>
+
+    <!-- ========== TAB 2: Skill 管家 ========== -->
+    <div id="paneSkills" class="tab-pane" hidden>
+      <section class="radar-card lg-glass" data-lg-refract data-lg-bend="14">
+        <div class="section-head">
+          <span id="radarTitle" class="section-title zone-tone-radar">已探测本机 Agent 技能目录</span>
+          <div class="section-head-actions">
+            <button id="rescanSkillsBtn" type="button" class="btn btn-sm btn-ghost" data-orig-label="重新扫描">
+              <span class="btn-label">重新扫描</span>
+            </button>
+          </div>
+        </div>
+        <div id="radarPills" class="radar-pills"></div>
+        <div id="newAgentNotice" class="radar-notice" hidden></div>
+        <div id="syncAllRow" class="sync-all-row" hidden>
+          <span id="missingSummary" class="sync-all-text"></span>
+          <button id="syncAllBtn" type="button" class="btn btn-sm btn-primary" data-orig-label="一键全端补齐">
+            <span class="btn-label">一键全端补齐</span>
+          </button>
+        </div>
+        <div id="pruneRow" class="sync-all-row" hidden>
+          <span id="pruneSummary" class="sync-all-text"></span>
+          <button id="pruneBtn" type="button" class="btn btn-sm btn-outline" data-orig-label="清理屏蔽目录">
+            <span class="btn-label">清理屏蔽目录</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="skill-filter-bar">
+        <div class="section-head">
+          <span class="section-title zone-tone-filter">筛选与导入</span>
+        </div>
+        <div class="gh-import-row" id="ghImportRow">
+          <input id="ghImportInput" type="text" class="skill-search gh-import-input" placeholder="粘贴链接/命令，或拖入 SKILL.md / .zip 一键导入...">
+          <button id="ghImportBtn" type="button" class="btn btn-sm btn-primary gh-import-btn" data-orig-label="导入">
+            <span class="btn-label">导入</span>
+          </button>
+        </div>
+        <input id="skillSearch" type="search" class="skill-search" placeholder="搜索本机 / GitHub Skill…">
+        <div id="skillFilterRow" class="filter-pills">
+          <button type="button" class="filter-pill active" data-sf="all">全部 <b id="sfAll">0</b></button>
+          <button type="button" class="filter-pill" data-sf="updatable">待更新 <b id="sfUpd">0</b></button>
+          <button type="button" class="filter-pill" data-sf="user">自装 <b id="sfUser">0</b></button>
+          <button type="button" class="filter-pill" data-sf="builtin">内置 <b id="sfBuiltin">0</b></button>
+          <button type="button" class="filter-pill" data-sf="stale">长期未用 <b id="sfStale">0</b></button>
+          <button type="button" class="filter-pill" data-sf="missing">有遗漏 <b id="sfMissing">0</b></button>
+          <button type="button" class="filter-pill" data-sf="github">GitHub <b id="cntGithub">0</b></button>
+          <button type="button" class="filter-pill" data-sf="community">GitHub 索引 <b id="sfComm">0</b></button>
+        </div>
+      </section>
+
+      <section id="storeList" class="store-list"></section>
+    </div>
+
+    <!-- ========== TAB 3: 规则库 ========== -->
+    <div id="paneRules" class="tab-pane" hidden>
+      <section class="dispatch-hub lg-glass" aria-label="规则库">
+        <div class="hub-zone">
+          <div class="kickoff-head">
+            <span class="kickoff-head-title zone-tone-skill">规则库</span>
+            <span class="rule-head-sub">导入或新建总规则 / 项目规则，开启挂载后随「开局通用提示词」一并复制</span>
+          </div>
+
+          <div class="action-bar zone-cta-bar">
+            <button id="addRuleBtn" type="button" class="btn btn-amber btn-duo" data-orig-label="新建规则">
+              <span class="btn-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+              </span>
+              <span class="btn-label">新建规则</span>
+            </button>
+            <button id="importRuleBtn" type="button" class="btn btn-emerald btn-duo" data-orig-label="导入 .md">
+              <span class="btn-ico" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              </span>
+              <span class="btn-label">导入 .md</span>
+            </button>
+            <input id="ruleFileInput" type="file" accept=".md,.markdown,.txt" multiple hidden>
+          </div>
+
+          <div id="ruleDropZone" class="rule-drop-zone" tabindex="0">
+            <span>将 <code>.md</code> 规则文件拖拽到此处导入（支持多选）</span>
+          </div>
+
+          <div class="rule-filter-bar" role="tablist" aria-label="规则分类筛选">
+            <button type="button" class="rule-filter-btn active" data-rule-filter="all">全部</button>
+            <button type="button" class="rule-filter-btn" data-rule-filter="global">总规则</button>
+            <button type="button" class="rule-filter-btn" data-rule-filter="project">项目规则</button>
+          </div>
+
+          <p class="zone-empty-tip" id="ruleEmptyTip">还没有规则，点「新建规则」或把 .md 文件拖进来。</p>
+          <div id="ruleList" class="kickoff-list"></div>
+        </div>
+      </section>
+    </div>
+
+    <!-- 规则新建/编辑弹窗 -->
+    <div id="ruleModalBackdrop" class="modal-backdrop" hidden>
+      <div class="modal-card lg-glass" role="dialog" aria-modal="true" aria-labelledby="ruleModalTitle">
+        <div class="modal-head">
+          <h3 id="ruleModalTitle" class="modal-title">新建规则</h3>
+          <button id="ruleModalClose" type="button" class="btn btn-xs btn-ghost" aria-label="关闭">✕</button>
+        </div>
+        <div class="modal-body">
+          <label class="field-label">
+            <span>规则名称</span>
+            <input id="ruleNameInput" type="text" class="field-input" placeholder="例如：AI项目总规则 / 某项目规则">
+          </label>
+          <label class="field-label">
+            <span>规则分类</span>
+            <select id="ruleScopeSelect" class="field-input">
+              <option value="global">总规则（跨项目通用）</option>
+              <option value="project">项目规则（子项目专属）</option>
+            </select>
+          </label>
+          <label class="field-label">
+            <span>所属文件夹 / 项目</span>
+            <input id="ruleFolderInput" type="text" class="field-input" placeholder="例如：AI项目（总目录） 或 AI项目\夜夜同学的储物间">
+          </label>
+          <label class="field-label">
+            <span>规则正文（Markdown）</span>
+            <textarea id="ruleContentInput" class="field-textarea" rows="8" placeholder="粘贴或输入规则内容..."></textarea>
+          </label>
+        </div>
+        <div class="modal-foot">
+          <button id="ruleModalCancel" type="button" class="btn btn-sm btn-ghost">取消</button>
+          <button id="ruleModalSave" type="button" class="btn btn-sm btn-sky">保存</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 悬停 1 秒完整提示词预览浮层 -->
+    <div id="deepBriefPreview" class="deep-brief-preview" role="tooltip" hidden></div>
+
+    <!-- 底部常驻更新条（两页共用） -->
+    <div id="updateBar" class="update-bar lg-glass" data-lg-refract data-lg-bend="14" hidden></div>
+
+    <!-- ========== 页脚：版本号 + 检查更新（两页共用，不属于任何模块方框） ========== -->
+    <div class="plugin-bar" role="note" aria-label="插件版本与更新">
+      <span id="verLabel" class="ver-badge" title="当前插件版本">v—</span>
+      <button id="checkUpdBtn" type="button" class="btn btn-xs btn-ghost hero-upd-btn" data-orig-label="检查更新" title="检查更新：检查 GitHub 仓库是否有新版本">
+        <span class="btn-label">检查更新</span>
+      </button>
+    </div>
+  </div>
+  <script src="./hx-glisse.js"></script>
+  <script src="./panel.js"></script>
+</body>
+</html>

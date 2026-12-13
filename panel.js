@@ -1,0 +1,2557 @@
+(function () {
+  const orcaApi = window.orca;
+  const FALLBACK_AGENTS = [
+    { id: 'antigravity', name: 'Antigravity', isDefault: true },
+    { id: 'codex', name: 'Codex', isDefault: false },
+    { id: 'dsh', name: 'DeepSeek Harness', isDefault: false }
+  ];
+  const EFFORT_LABELS = {
+    off: 'off（关闭）',
+    low: 'low（轻量）',
+    medium: 'medium（中等）',
+    high: 'high（高强度）',
+    xhigh: 'xhigh（极高）',
+    max: 'max（最高）',
+    ultra: 'ultra（极致）'
+  };
+  const DEFAULT_EFFORTS = ['low', 'medium', 'high', 'xhigh'];
+
+  const state = {
+    activeTab: 'dispatch',
+    seenSkillsTab: false,
+    roles: [],
+    presetId: 'balanced',
+    deepBrief: false,
+    kickoffModes: [],
+    localSkills: [],
+    localSkillMap: {},
+    dirty: false,
+    confirmReset: false,
+    env: { agents: [], modelsByAgent: {}, detectedAt: '' },
+    lastUpd: null,
+    skillFilter: 'all',
+    skillQuery: '',
+    customRoles: new Set(),
+    expandedRoles: new Set()
+  };
+
+  let autoSaveTimer = null;
+  let isAutoSaving = false;
+  const $ = (id) => document.getElementById(id);
+
+  /* Glisse 液态玻璃：与 Orca 宿主深/浅色同步 data-theme，由 hx-glisse.js 绘 1.22px rimMap 与 SVG 折射 */
+  function syncGlisseTheme() {
+    const isLight = document.documentElement.classList.contains('light');
+    document.documentElement.setAttribute('data-theme', isLight ? 'light' : 'dark');
+    if (window.HXGlisse && window.HXGlisse.repaintAll) window.HXGlisse.repaintAll();
+  }
+  syncGlisseTheme();
+
+  function esc(s) {
+    return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  function agentClass(agent) {
+    const a = String(agent || '').toLowerCase();
+    if (a.includes('antigravity') || a.includes('gemini')) return 'agent-gemini';
+    if (a.includes('claude')) return 'agent-claude';
+    if (a.includes('codex')) return 'agent-codex';
+    if (a.includes('opencode')) return 'agent-opencode';
+    return 'agent-other';
+  }
+
+  function getAgentOptions(currentAgent) {
+    const list = state.env.agents.length > 0 ? state.env.agents : FALLBACK_AGENTS;
+    const opts = list.map((a) => ({
+      value: a.id,
+      label: a.isDefault ? `${a.name}（本机默认）` : a.name
+    }));
+    if (currentAgent && !opts.some((o) => o.value === currentAgent)) {
+      opts.push({ value: currentAgent, label: `${currentAgent}（未检测到）` });
+    }
+    return opts;
+  }
+
+  function getDetectedModels(agent) {
+    const raw = state.env.modelsByAgent[agent];
+    if (Array.isArray(raw) && raw.length > 0) return raw;
+    if (agent === 'antigravity') {
+      return [
+        { id: 'gemini-4-neon', label: 'Gemini 4 Neon', efforts: ['low', 'medium', 'high', 'xhigh'] },
+        { id: 'gemini-4-carbon', label: 'Gemini 4 Carbon', efforts: ['low', 'medium', 'high'] },
+        { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen', efforts: ['low', 'medium', 'high', 'xhigh'] },
+        { id: 'gemini-pro-orchestrator-neon', label: 'Orchestrator (Neon)' },
+        { id: 'gemini-pro-orchestrator', label: 'Orchestrator (Carbon)' },
+        { id: 'gemini-pro-orchestrator-argon', label: 'Orchestrator (Argon)' },
+        { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', efforts: ['low', 'medium', 'high'] },
+        { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', efforts: ['low', 'medium', 'high'] }
+      ];
+    }
+    return [];
+  }
+
+  function getModelOptions(agent) {
+    const detected = getDetectedModels(agent);
+    return [
+      ...detected.map((m) => ({ value: m.id, label: m.label || m.id })),
+      { value: '__custom__', label: '自定义模型名…' }
+    ];
+  }
+
+  function getEffortOptions(agent, modelId) {
+    const detected = getDetectedModels(agent);
+    const found = detected.find((m) => m.id === modelId);
+    const levels = found && Array.isArray(found.efforts) && found.efforts.length > 0
+      ? found.efforts
+      : DEFAULT_EFFORTS;
+    return [
+      { value: 'auto', label: '不指定' },
+      ...levels.map((lv) => ({ value: lv, label: EFFORT_LABELS[lv] || lv }))
+    ];
+  }
+
+  function pickConcreteModel(agent, prefer) {
+    const list = getDetectedModels(agent);
+    if (list.length === 0) return '';
+    if (prefer === 'fast') {
+      const hit = list.find((m) => /flash|mini|luna|hydrogen|haiku|lite/i.test(m.id));
+      if (hit) return hit.id;
+    }
+    if (prefer === 'pro') {
+      const hit = list.find((m) => /neon|pro|astra|sol|sonnet|reasoner/i.test(m.id));
+      if (hit) return hit.id;
+    }
+    return list[0].id;
+  }
+
+  function buildAdaptivePresets() {
+    const list = state.env.agents.length > 0 ? state.env.agents : FALLBACK_AGENTS;
+    const ids = list.map((a) => a.id);
+    const primary = (list.find((a) => a.isDefault) || list[0] || FALLBACK_AGENTS[0]).id;
+    const coder = ids.includes('codex') ? 'codex' : ids.includes('claude') ? 'claude' : primary;
+    const liteAgent = ids.includes('opencode') ? 'opencode' : primary;
+    const effOf = (agent, level) => (agent === 'opencode' ? 'auto' : level);
+
+    const primaryPro = pickConcreteModel(primary, 'pro') || 'gemini-4-neon';
+    const primaryFast = pickConcreteModel(primary, 'fast') || primaryPro;
+    const coderPro = pickConcreteModel(coder, 'pro') || 'gpt-6.2-sol';
+    const litePro = pickConcreteModel(liteAgent, 'pro') || 'deepseek/deepseek-v4-pro';
+    const liteFast = pickConcreteModel(liteAgent, 'fast') || 'deepseek/deepseek-flash';
+
+    return [
+      {
+        id: 'balanced',
+        label: '省钱均衡',
+        desc: '复杂主力 + 编码专用 + 轻量模型跑子任务',
+        roles: [
+          { id: 'complex', label: '复杂任务 / 架构复核', agent: primary, model: primaryPro, effort: effOf(primary, 'high'), enabled: true },
+          { id: 'backend', label: '后端实现 / 生图任务', agent: coder, model: coderPro, effort: effOf(coder, 'high'), enabled: true },
+          { id: 'medium', label: '局部实现 / 单元测试', agent: liteAgent, model: litePro, effort: 'auto', enabled: true },
+          { id: 'light', label: '普通检索 / 机械修改', agent: liteAgent, model: liteFast, effort: 'auto', enabled: true }
+        ]
+      },
+      {
+        id: 'turbo',
+        label: '高配冲刺',
+        desc: '子代理全线高推理，适合复杂重构与排障',
+        roles: [
+          { id: 'complex', label: '复杂任务 / 架构复核', agent: primary, model: primaryPro, effort: effOf(primary, 'high'), enabled: true },
+          { id: 'backend', label: '后端实现 / 生图任务', agent: coder, model: coderPro, effort: effOf(coder, 'xhigh'), enabled: true },
+          { id: 'medium', label: '局部实现 / 单元测试', agent: primary, model: primaryPro, effort: effOf(primary, 'medium'), enabled: true },
+          { id: 'light', label: '普通检索 / 机械修改', agent: liteAgent, model: litePro, effort: 'auto', enabled: true }
+        ]
+      },
+      {
+        id: 'economy',
+        label: '极省 Token',
+        desc: '子任务全部下沉轻量模型，最大限度省额度',
+        roles: [
+          { id: 'complex', label: '复杂任务 / 架构复核', agent: liteAgent, model: litePro, effort: 'auto', enabled: true },
+          { id: 'backend', label: '后端实现 / 生图任务', agent: coder, model: coderPro, effort: effOf(coder, 'medium'), enabled: true },
+          { id: 'medium', label: '局部实现 / 单元测试', agent: liteAgent, model: liteFast, effort: 'auto', enabled: true },
+          { id: 'light', label: '普通检索 / 机械修改', agent: liteAgent, model: liteFast, effort: 'auto', enabled: true }
+        ]
+      }
+    ];
+  }
+
+  const DEFAULT_DEEP_ASK_ID = 'builtin_orca_deep_ask';
+  const DEEP_ASK_RULES = [
+    '目标定得有点“妄想”，不要最小改动、不要打补丁式的方案；',
+    '开始前，先用你自己的话复述我的目标和我要解决的问题，先别执行；',
+    '每次只问我一个问题，挖出我没说的：我怎么做决定、从哪拿信息、怎么检查结果；',
+    '如果我表达不清，先给我 8-12 个这个领域专家会用的专业词，再用专业语言重写需求；',
+    '让任务更深而不是更大，说出顶级专家会做而我没问的事，该看的一手材料、具体方法工具、能证明结果正确的客观证据；',
+    '所有结论都要实证，给我可以检验的证据，而不是只说“已完成”。'
+  ];
+
+  function ensureKickoffModes(raw, legacyDeepBrief) {
+    const list = Array.isArray(raw) ? raw : [];
+    const out = [];
+    const seen = new Set();
+    let hasBuiltin = false;
+    for (const item of list) {
+      if (!item || typeof item !== 'object') continue;
+      const id = String(item.id || '').trim();
+      if (!id || seen.has(id)) continue;
+      const kind = item.kind === 'builtin' || item.kind === 'skill' || item.kind === 'custom' ? item.kind : 'custom';
+      if (id === DEFAULT_DEEP_ASK_ID || (kind === 'builtin' && item.skillSlug === 'orca-deep-ask')) {
+        hasBuiltin = true;
+        seen.add(DEFAULT_DEEP_ASK_ID);
+        out.push({
+          id: DEFAULT_DEEP_ASK_ID,
+          kind: 'builtin',
+          title: '开局先做深度追问',
+          hint: '先复述、每次只问 1 题、8-12 专业词重写、实证交付',
+          enabled: Boolean(item.enabled),
+          skillSlug: 'orca-deep-ask'
+        });
+        continue;
+      }
+      seen.add(id);
+      out.push({
+        id,
+        kind,
+        title: String(item.title || '').trim() || (kind === 'skill' ? String(item.skillSlug || '未命名 Skill') : '自定义模式'),
+        hint: String(item.hint || '').trim(),
+        enabled: Boolean(item.enabled),
+        ...(item.skillSlug ? { skillSlug: String(item.skillSlug).trim() } : {}),
+        ...(item.promptText !== undefined ? { promptText: String(item.promptText) } : {})
+      });
+    }
+    if (!hasBuiltin) {
+      out.unshift({
+        id: DEFAULT_DEEP_ASK_ID,
+        kind: 'builtin',
+        title: '开局先做深度追问',
+        hint: '先复述、每次只问 1 题、8-12 专业词重写、实证交付',
+        enabled: Boolean(legacyDeepBrief),
+        skillSlug: 'orca-deep-ask'
+      });
+    }
+    return out;
+  }
+
+  function getModePreviewData(mode, skillMap) {
+    const map = skillMap || state.localSkillMap || {};
+    if (mode.kind === 'builtin' && mode.skillSlug === 'orca-deep-ask') {
+      const live = map['orca-deep-ask'];
+      const lines = (live && Array.isArray(live.previewLines) && live.previewLines.length >= 6)
+        ? live.previewLines.slice(0, 6)
+        : DEEP_ASK_RULES;
+      return { header: '$orca-deep-ask · 完整 6 条开局约束', type: 'list', lines };
+    }
+    if (mode.kind === 'skill') {
+      const slug = mode.skillSlug || '';
+      const live = map[slug];
+      if (live && Array.isArray(live.previewLines) && live.previewLines.length) {
+        return { header: `$${slug} · 实时读取 SKILL.md`, type: 'list', lines: live.previewLines };
+      }
+      return {
+        header: `$${slug} · 已挂载本地 Skill`,
+        type: 'text',
+        text: mode.hint || '开启后将注入该 Skill 调用指令，由 Agent 读取完整 SKILL.md 执行。'
+      };
+    }
+    return {
+      header: `${mode.title} · 自定义开局提示词`,
+      type: 'text',
+      text: String(mode.promptText || '').trim() || '（尚未填写提示词正文，点击“编辑”补充）'
+    };
+  }
+
+  /**
+   * 组装「多Agent协作指令」：★ 只发任务分工表 ★
+   * 提示词与 Skill 一律不并入。它们各自有独立入口：
+   *  - 提示词：方框一里逐条点「复制」
+   *  - Skill：方框三的「使用下面的 Skills」
+   */
+  function composeMultiAgentBrief() {
+    const roles = state.roles.filter((r) => r && r.enabled !== false);
+    const lines = [
+      '$orca-supervised-orchestration',
+      '【执行硬门控（禁止单兵偷跑）】当前主会话只做 Captain（拆解、建 Run、派 Worker、验收、汇总），严禁自己直接写业务代码或以“任务不大”为由跳过编排；必须实际调用 `orca orchestration`（`run-create` / `task-create` / `worker-start`）按以下子代理分工派发执行，并在完成后汇总回传：'
+    ];
+    for (const r of roles) {
+      const eff = r.effort && r.effort !== 'auto' ? ` (effort=${r.effort})` : '';
+      lines.push(`- ${r.label}：${r.agent} / ${r.model}${eff}`);
+    }
+    return lines.join('\n');
+  }
+
+  /** 单条提示词 / 单条 Skill 的独立复制文本（与「多Agent协作指令」无关） */
+  function composePrompt(opts) {
+    const kickoffModes = (opts && Array.isArray(opts.kickoffModes) ? opts.kickoffModes : state.kickoffModes).filter((m) => m && m.enabled);
+    const skillMap = (opts && opts.skillMap) || state.localSkillMap || {};
+    const lines = [];
+    for (const m of kickoffModes) {
+      if (m.kind === 'builtin' && m.skillSlug === 'orca-deep-ask') {
+        const pv = getModePreviewData(m, skillMap);
+        const rules = pv.type === 'list' ? pv.lines : DEEP_ASK_RULES;
+        lines.push(
+          '$orca-deep-ask',
+          '【开局硬门控：先完整执行 $orca-deep-ask 六条铁律，在获得我明确确认前，严禁写代码、严禁建 Run 或启动任何子代理】',
+          ...rules.map((rule, i) => `${i + 1}. ${rule}`)
+        );
+      } else if (m.kind === 'skill' && m.skillSlug) {
+        const live = skillMap[m.skillSlug];
+        lines.push(`$${m.skillSlug}`);
+        if (live && live.rawSnippet) {
+          lines.push(`【挂载模式：${m.title}（严格遵循 $${m.skillSlug}）】`, live.rawSnippet);
+        } else if (m.hint) {
+          lines.push(`【挂载模式：${m.title}】${m.hint}`);
+        }
+      } else if (m.kind === 'custom') {
+        const body = String(m.promptText || '').trim();
+        if (body) lines.push(`【开局模式：${m.title}】`, body);
+      }
+      lines.push('');
+    }
+    return lines.join('\n').trim();
+  }
+
+  function buildPrompt() {
+    return composeMultiAgentBrief();
+  }
+
+  window.__yeyePromptComposer = { composePrompt, composeMultiAgentBrief, getModePreviewData, DEEP_ASK_RULES };
+
+
+  function flashButton(btn, labelText, stateClass) {
+    const lbl = btn.querySelector('.btn-label');
+    if (!lbl) return;
+    // 检查更新按钮的状态由 syncCheckBtnState 统一管理，不能在这里覆盖它的 origLabel，
+    // 否则「待更新 (N)」会被重置回「检查更新」。
+    if (!btn.dataset.origLabel) btn.dataset.origLabel = lbl.textContent;
+    clearTimeout(Number(btn.dataset.timer || 0));
+    lbl.textContent = labelText;
+    btn.classList.remove('state-ok', 'state-danger', 'state-update');
+    if (stateClass) btn.classList.add(stateClass);
+    const t = setTimeout(() => {
+      lbl.textContent = btn.dataset.origLabel;
+      btn.classList.remove('state-ok', 'state-danger');
+      // 复位时按最新数据重建按钮态：有剩余更新项要保持在「待更新」，不要退回「检查更新」
+      if (btn.dataset.updReady === '1') btn.classList.add('state-update');
+      syncHeaderButtons();
+    }, 2100);
+    btn.dataset.timer = String(t);
+  }
+
+  function syncHeaderButtons() {
+    const scanBtn = $('scanBtn');
+    if (!scanBtn) return;
+    const aCnt = state.env.agents.length;
+    const cCnt = (state.env.modelsByAgent.codex || []).length;
+    const dCnt = (state.env.modelsByAgent.dsh || []).length;
+    const oCnt = (state.env.modelsByAgent.opencode || []).length;
+    const parts = [];
+    if (aCnt) parts.push(`${aCnt} 个 Agent`);
+    if (cCnt) parts.push(`Codex ${cCnt} 个模型`);
+    if (dCnt) parts.push(`DeepSeek Harness ${dCnt} 个模型`);
+    if (oCnt) parts.push(`OpenCode ${oCnt} 个模型`);
+    const sCnt = Array.isArray(state.localSkills) ? state.localSkills.length : 0;
+    if (sCnt) parts.push(`本地 Skill ${sCnt} 个`);
+    scanBtn.title = parts.length
+      ? `已自动探测：${parts.join(' · ')}（点击重扫本机 Agent：重新识别本机已安装的 Agent 与可用模型，更新下方分工卡片的可选项）`
+      : '重新识别本机已安装的 Agent 与可用模型，更新下方分工卡片的可选项';
+  }
+
+  function formatRoleBrief(r) {
+    const modelId = String(r.model || '').trim();
+    if (!modelId) return '未指定模型';
+    const detected = getDetectedModels(r.agent);
+    const found = detected.find((m) => m.id === modelId);
+    const modelLabel = found && found.label ? found.label : modelId;
+    const effStr = r.effort && r.effort !== 'auto' ? ` · ${r.effort}` : '';
+    return `${modelLabel}${effStr}`;
+  }
+
+  function renderRoles() {
+    const container = $('rolesList');
+    container.innerHTML = state.roles
+      .map((r) => {
+        const isOn = r.enabled !== false;
+        const isOC = r.agent === 'opencode';
+        const isExpanded = state.expandedRoles.has(r.id);
+
+        const agentOpts = getAgentOptions(r.agent);
+        const modelOpts = getModelOptions(r.agent);
+        const isKnownModel = modelOpts.some((o) => o.value === r.model && o.value !== '__custom__');
+        const showCustom = state.customRoles.has(r.id) || !isKnownModel;
+        const selectedModelOpt = showCustom ? '__custom__' : r.model;
+        const effortOpts = getEffortOptions(r.agent, r.model);
+        const brief = formatRoleBrief(r);
+
+        return (
+          `<article class="role-card lg-glass${isOn ? '' : ' paused'}${isExpanded ? ' expanded' : ''}" data-role="${esc(r.id)}">` +
+            `<div class="role-top" data-toggle-expand="${esc(r.id)}" role="button" tabindex="0" aria-expanded="${isExpanded ? 'true' : 'false'}">` +
+              `<div class="role-left">` +
+                `<div class="role-head-row">` +
+                  `<span class="role-name">${esc(r.label || '未命名任务')}</span>` +
+                  `<span class="agent-pill ${agentClass(r.agent)}">${esc(r.agent)}</span>` +
+                `</div>` +
+                `<div class="role-brief" title="${esc(brief)}">${esc(brief)}</div>` +
+              `</div>` +
+              `<div class="role-right">` +
+                `<span class="role-chev" aria-hidden="true">▾</span>` +
+                `<label class="switch" title="${isOn ? '点击暂停该角色' : '点击启用该角色'}">` +
+                  `<input type="checkbox" data-toggle="${esc(r.id)}" ${isOn ? 'checked' : ''}>` +
+                  `<span class="switch-track"></span>` +
+                `</label>` +
+              `</div>` +
+            `</div>` +
+            (isExpanded
+              ? `<div class="role-form">` +
+                  `<div class="field">` +
+                    `<label>任务名称</label>` +
+                    `<input class="role-input" type="text" data-field="label" data-id="${esc(r.id)}" value="${esc(r.label)}" placeholder="例如：生视频 / 写教案 / 前端重构">` +
+                  `</div>` +
+                  `<div class="field">` +
+                    `<label>Agent（自动探测本机）</label>` +
+                    `<select class="role-select" data-field="agent" data-id="${esc(r.id)}" ${isOn ? '' : 'disabled'}>` +
+                      agentOpts.map((o) => `<option value="${esc(o.value)}" ${o.value === r.agent ? 'selected' : ''}>${esc(o.label)}</option>`).join('') +
+                    `</select>` +
+                  `</div>` +
+                  `<div class="field">` +
+                    `<label>模型</label>` +
+                    `<select class="role-select" data-field="modelPreset" data-id="${esc(r.id)}" ${isOn ? '' : 'disabled'}>` +
+                      modelOpts.map((o) => `<option value="${esc(o.value)}" ${o.value === selectedModelOpt ? 'selected' : ''}>${esc(o.label)}</option>`).join('') +
+                    `</select>` +
+                  `</div>` +
+                  (showCustom
+                    ? `<div class="field">` +
+                        `<label>自定义模型 ID</label>` +
+                        `<input class="role-input" type="text" data-field="modelCustom" data-id="${esc(r.id)}" value="${esc(r.model)}" placeholder="输入 provider/model 或模型 ID" ${isOn ? '' : 'disabled'}>` +
+                      `</div>`
+                    : '') +
+                  `<div class="field">` +
+                    `<label>${isOC ? '思考强度（OpenCode --variant）' : '思考强度（Orca 原生 --effort）'}</label>` +
+                    `<select class="role-select" data-field="effort" data-id="${esc(r.id)}" ${isOn ? '' : 'disabled'}>` +
+                      effortOpts.map((o) => `<option value="${esc(o.value)}" ${o.value === (r.effort || 'auto') ? 'selected' : ''}>${esc(o.label)}</option>`).join('') +
+                    `</select>` +
+                  `</div>` +
+                  `<div class="role-card-actions">` +
+                    `<button type="button" class="btn btn-sm btn-danger-ghost" data-delete-role="${esc(r.id)}">删除任务</button>` +
+                  `</div>` +
+                `</div>`
+              : '') +
+          `</article>`
+        );
+      })
+      .join('');
+    if (window.HXGlisse && window.HXGlisse.scan) {
+      requestAnimationFrame(() => window.HXGlisse.scan(container));
+    }
+  }
+
+
+  function renderAll() {
+    syncHeaderButtons();
+    renderRoles();
+  }
+
+  function applyConfig(cfg) {
+    state.roles = (cfg.roles || [])
+      .filter((r) => r && r.id !== 'coordinator')
+      .map((r) => {
+        let model = String(r.model || '').trim();
+        if (!model || model === 'default') {
+          model = pickConcreteModel(r.agent, r.id === 'light' ? 'fast' : 'pro') || model;
+        }
+        return {
+          ...r,
+          model,
+          effort: r.effort || 'auto',
+          enabled: r.enabled !== false
+        };
+      });
+    state.presetId = cfg.presetId || 'custom';
+    state.kickoffModes = ensureKickoffModes(cfg.kickoffModes, cfg.deepBrief);
+    state.deepBrief = state.kickoffModes.some((m) => m.id === DEFAULT_DEEP_ASK_ID && m.enabled);
+    state.dirty = false;
+    state.confirmReset = false;
+    state.customRoles.clear();
+    renderKickoffModes();
+    renderAll();
+  }
+
+  const SKILL_ZH_META = {
+    'orca-computer-use': {
+      title: '后台操控桌面软件',
+      hint: '后台驱动本机窗口/浏览器 GUI 操作，不抢键鼠'
+    },
+    'yeye-e2e-verify': {
+      title: '三角色真实验收',
+      hint: '开发者/教师/双学生线上闭环验收与同班隔离'
+    }
+  };
+
+  function modesByKind(kind) {
+    return state.kickoffModes.filter((m) => {
+      if (!m) return false;
+      if (kind === 'prompt') return m.kind === 'custom';
+      return m.kind === 'skill' || m.kind === 'builtin';
+    });
+  }
+
+  function kickoffItemHtml(m, opts) {
+    // showSwitch=false 用于「挂载提示词」：提示词不被任何批量指令消费，开关没有意义，故不渲染
+    const showSwitch = !opts || opts.showSwitch !== false;
+    const tagHtml = m.kind === 'builtin'
+      ? `<span class="kickoff-tag tag-skill">$orca-deep-ask</span>`
+      : m.kind === 'skill'
+        ? `<span class="kickoff-tag tag-skill">$${esc(m.skillSlug || '')}</span>`
+        : `<span class="kickoff-tag">自定义</span>`;
+    const copyBtnHtml = `<button type="button" class="kickoff-act-btn kickoff-copy-btn" data-kact="copy" data-kid="${esc(m.id)}" title="单独复制该条提示词">复制</button>`;
+    const actionsHtml = copyBtnHtml + (m.kind === 'builtin'
+      ? ''
+      : (m.kind === 'custom' ? `<button type="button" class="kickoff-act-btn" data-kact="edit" data-kid="${esc(m.id)}">编辑</button>` : '') +
+        `<button type="button" class="kickoff-act-btn" data-kact="del" data-kid="${esc(m.id)}">删</button>`);
+    const switchHtml = showSwitch
+      ? `<label class="switch" aria-label="开关：${esc(m.title)}">` +
+          `<input type="checkbox" data-ktoggle="${esc(m.id)}"${m.enabled ? ' checked' : ''}>` +
+          `<span class="switch-track"></span>` +
+        `</label>`
+      : '';
+    return (
+      `<div class="kickoff-item${showSwitch && m.enabled ? ' is-on' : ''}" data-kid="${esc(m.id)}">` +
+        `<div class="kickoff-copy">` +
+          `<div class="kickoff-title-row">` +
+            `<span class="kickoff-title" data-ktitle="${esc(m.id)}" title="双击修改显示名称">${esc(m.title)}</span>` +
+            tagHtml +
+          `</div>` +
+          (m.hint ? `<span class="kickoff-hint">${esc(m.hint)}</span>` : '') +
+        `</div>` +
+        `<div class="kickoff-right">` +
+          actionsHtml +
+          switchHtml +
+        `</div>` +
+      `</div>`
+    );
+  }
+
+  function renderKickoffModes() {
+    const box = $('kickoffList');
+    if (!box) return;
+    let migrated = false;
+    state.kickoffModes = state.kickoffModes.map((m) => {
+      if (m.kind === 'skill' && m.skillSlug && SKILL_ZH_META[m.skillSlug]) {
+        const zh = SKILL_ZH_META[m.skillSlug];
+        if (!m.title || m.title === m.skillSlug) {
+          migrated = true;
+          return { ...m, title: zh.title, hint: zh.hint };
+        }
+      }
+      return m;
+    });
+    if (migrated) scheduleAutoSave();
+
+    // 方框一：挂载提示词 —— 只放自定义提示词，不带开关（提示词不会被任何批量指令消费）
+    const prompts = modesByKind('prompt');
+    box.innerHTML = prompts.map((m) => kickoffItemHtml(m, { showSwitch: false })).join('');
+    const emptyTip = $('promptEmptyTip');
+    if (emptyTip) emptyTip.hidden = prompts.length > 0;
+
+    // 方框三：挂载 Skill —— 只放 Skill（含内置），开关保持不变
+    const skillBox = $('skillMountList');
+    if (skillBox) {
+      const skills = modesByKind('skill');
+      skillBox.innerHTML = skills.length
+        ? skills.map((m) => kickoffItemHtml(m, { showSwitch: true })).join('')
+        : '<p class="zone-empty-tip">还没有挂载 Skill。点「挂载 Skills」从本机已安装的 Skill 里挑一个。</p>';
+    }
+    syncUseSkillsBtn();
+  }
+
+  /** 「使用下面的 Skills」按钮：显示当前已开启（开关打开）的 Skill 个数 */
+  function syncUseSkillsBtn() {
+    const btn = $('useSkillsBtn');
+    if (!btn) return;
+    const on = modesByKind('skill').filter((m) => m.enabled);
+    const lbl = btn.querySelector('.btn-label');
+    if (lbl) lbl.textContent = on.length ? `使用下面的 Skills (${on.length})` : '使用下面的 Skills';
+    btn.disabled = on.length === 0;
+    btn.title = on.length
+      ? `复制当前已开启的 ${on.length} 个 Skill 调用清单`
+      : '下方没有打开开关的 Skill';
+  }
+
+  function updateRole(id, patch, reRender = true) {
+    state.roles = state.roles.map((r) => {
+      if (r.id !== id) return r;
+      const next = { ...r, ...patch };
+      if (patch.agent && patch.agent !== r.agent) {
+        if (!patch.model) {
+          next.model = pickConcreteModel(patch.agent, id === 'light' ? 'fast' : 'pro');
+          state.customRoles.delete(id);
+        }
+      }
+      if (next.effort && next.effort !== 'auto') {
+        const allowed = getEffortOptions(next.agent, next.model).map((o) => o.value);
+        if (!allowed.includes(next.effort)) next.effort = allowed.includes('high') ? 'high' : 'auto';
+      }
+      return next;
+    });
+    state.presetId = 'custom';
+    state.dirty = true;
+    state.confirmReset = false;
+    if (reRender) renderAll();
+    else {
+      syncHeaderButtons();
+    }
+    scheduleAutoSave();
+  }
+
+  function scheduleAutoSave() {
+    clearTimeout(autoSaveTimer);
+    autoSaveTimer = setTimeout(async () => {
+      state.deepBrief = state.kickoffModes.some((m) => m.id === DEFAULT_DEEP_ASK_ID && m.enabled);
+      const payload = {
+        roles: state.roles,
+        presetId: state.presetId,
+        deepBrief: state.deepBrief,
+        kickoffModes: state.kickoffModes
+      };
+      writeCache(CACHE_CFG_KEY, payload);
+      if (!orcaApi || !orcaApi.plugin) return;
+      isAutoSaving = true;
+      try {
+        const saved = await orcaApi.plugin.request('routing.save', payload);
+        if (saved && Array.isArray(saved.roles)) {
+          writeCache(CACHE_CFG_KEY, saved);
+        }
+        state.dirty = false;
+      } catch {
+        // 静默自动保存，不打断用户操作
+      } finally {
+        isAutoSaving = false;
+      }
+    }, 300);
+  }
+
+  $('rolesList').addEventListener('change', (e) => {
+    const t = e.target;
+    if (t.matches('input[data-toggle]')) {
+      updateRole(t.getAttribute('data-toggle'), { enabled: t.checked });
+      return;
+    }
+    const field = t.getAttribute('data-field');
+    const id = t.getAttribute('data-id');
+    if (!field || !id) return;
+
+    if (field === 'agent') {
+      updateRole(id, { agent: t.value });
+    } else if (field === 'modelPreset') {
+      if (t.value === '__custom__') {
+        state.customRoles.add(id);
+        renderRoles();
+        const inp = $('rolesList').querySelector(`input[data-field="modelCustom"][data-id="${id}"]`);
+        if (inp) inp.focus();
+      } else {
+        state.customRoles.delete(id);
+        updateRole(id, { model: t.value });
+      }
+    } else if (field === 'effort') {
+      updateRole(id, { effort: t.value });
+    }
+  });
+
+  $('rolesList').addEventListener('click', (e) => {
+    const delBtn = e.target.closest('button[data-delete-role]');
+    if (delBtn) {
+      const id = delBtn.getAttribute('data-delete-role');
+      state.roles = state.roles.filter((r) => r.id !== id);
+      state.expandedRoles.delete(id);
+      state.customRoles.delete(id);
+      state.presetId = 'custom';
+      state.dirty = true;
+      renderAll();
+      scheduleAutoSave();
+      return;
+    }
+    if (e.target.closest('.switch')) return;
+    const head = e.target.closest('.role-top[data-toggle-expand]');
+    if (!head) return;
+    const id = head.getAttribute('data-toggle-expand');
+    if (state.expandedRoles.has(id)) state.expandedRoles.delete(id);
+    else state.expandedRoles.add(id);
+    renderRoles();
+  });
+
+  $('rolesList').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.target.closest('.switch')) return;
+    const head = e.target.closest('.role-top[data-toggle-expand]');
+    if (!head || e.target !== head) return;
+    e.preventDefault();
+    const id = head.getAttribute('data-toggle-expand');
+    if (state.expandedRoles.has(id)) state.expandedRoles.delete(id);
+    else state.expandedRoles.add(id);
+    renderRoles();
+  });
+
+  $('rolesList').addEventListener('input', (e) => {
+    const t = e.target;
+    const field = t.getAttribute('data-field');
+    const id = t.getAttribute('data-id');
+    if (!field || !id) return;
+    if (field === 'label') {
+      updateRole(id, { label: t.value }, false);
+      const card = t.closest('.role-card');
+      const nameEl = card && card.querySelector('.role-name');
+      if (nameEl) nameEl.textContent = t.value || '未命名任务';
+    } else if (field === 'modelCustom') {
+      updateRole(id, { model: t.value }, false);
+      const card = t.closest('.role-card');
+      const briefEl = card && card.querySelector('.role-brief');
+      const r = state.roles.find((x) => x.id === id);
+      if (briefEl && r) {
+        const b = formatRoleBrief(r);
+        briefEl.textContent = b;
+        briefEl.title = b;
+      }
+    }
+  });
+
+  if ($('addRoleBtn')) {
+    $('addRoleBtn').addEventListener('click', () => {
+      const list = state.env.agents.length > 0 ? state.env.agents : FALLBACK_AGENTS;
+      const defaultAgent = (list.find((a) => a.isDefault) || list[0] || FALLBACK_AGENTS[0]).id;
+      const defaultModel = pickConcreteModel(defaultAgent, 'pro');
+      const id = 'custom_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5);
+      state.roles.push({
+        id,
+        label: '自定义任务',
+        agent: defaultAgent,
+        model: defaultModel,
+        effort: defaultAgent === 'opencode' ? 'auto' : 'high',
+        enabled: true
+      });
+      state.expandedRoles.add(id);
+      state.presetId = 'custom';
+      state.dirty = true;
+      renderAll();
+      scheduleAutoSave();
+      const inp = $('rolesList').querySelector(`input[data-field="label"][data-id="${id}"]`);
+      if (inp) {
+        inp.focus();
+        inp.select();
+      }
+    });
+  }
+
+  /* 双轨开局模式交互：开关、挂载本地 Skill、新建/编辑/双击确认删除自定义模式 */
+  async function loadLocalSkillPreviews() {
+    if (!orcaApi || !orcaApi.plugin) return;
+    try {
+      const list = await orcaApi.plugin.request('kickoff.listSkills');
+      if (Array.isArray(list)) {
+        state.localSkills = list;
+        const map = {};
+        for (const s of list) {
+          if (s && s.slug) map[s.slug] = s;
+        }
+        state.localSkillMap = map;
+        renderSkillPicker();
+      }
+    } catch { /* ignore */ }
+  }
+
+  function renderSkillPicker() {
+    const box = $('kickoffSkillPicker');
+    if (!box) return;
+    const q = String(($('kickoffSkillSearch') && $('kickoffSkillSearch').value) || '').trim().toLowerCase();
+    const mounted = new Set(state.kickoffModes.map((m) => m.skillSlug).filter(Boolean));
+    const all = state.localSkills.filter((s) => s && s.slug);
+    const hit = (s) => !q || s.slug.toLowerCase().includes(q) || String(s.title || '').toLowerCase().includes(q);
+    const list = all.filter((s) => !mounted.has(s.slug) && hit(s));
+    // 已挂载但同样命中搜索词的项：不重复列出来，但要告诉用户「它们在上面」，否则会被当成索引缺失
+    const mountedHits = q ? all.filter((s) => mounted.has(s.slug) && hit(s)) : [];
+    const totalAvail = all.filter((s) => !mounted.has(s.slug)).length;
+    const searchInp = $('kickoffSkillSearch');
+    if (searchInp) {
+      searchInp.placeholder = totalAvail > 0
+        ? `搜索本机 Skill 挂载（共 ${totalAvail} 项可选 · 不含已挂载）…`
+        : '搜索本机已安装 Skill 挂载为开局模式…';
+    }
+    const hint = (text) => `<div class="kickoff-hint mount-picker-hint">${esc(text)}</div>`;
+    if (!list.length) {
+      if (!all.length) { box.innerHTML = hint('正在探测本机 Skill…'); return; }
+      if (mountedHits.length) {
+        // ① 搜到的都被挂载了：不是没搜到，而是已经在上方开关列表里
+        box.innerHTML = hint(`匹配到的都已挂载：${mountedHits.map((s) => s.slug).join('、')}（见上方开关列表，不会重复出现）`);
+      } else if (q) {
+        // ② 本机确实没有这个 Skill
+        box.innerHTML = hint(`本机没有名为「${q}」的 Skill`);
+      } else {
+        box.innerHTML = hint('本机 Skill 都已挂载，见上方开关列表');
+      }
+      return;
+    }
+    const skipTip = mountedHits.length
+      ? `<div class="kickoff-hint mount-picker-hint">另有 ${mountedHits.length} 项已挂载：${esc(mountedHits.map((s) => s.slug).join('、'))}（已在上方开关列表，不会重复出现）</div>`
+      : '';
+    box.innerHTML = skipTip + list.map((s) => (
+      `<button type="button" class="kickoff-skill-opt" data-mount-slug="${esc(s.slug)}">` +
+        `<span class="kickoff-skill-opt-meta">` +
+          `<span class="kickoff-skill-opt-name">${esc(s.title || s.slug)}</span>` +
+          `<span class="kickoff-skill-opt-slug">$${esc(s.slug)}</span>` +
+        `</span>` +
+        `<span class="kickoff-mini-btn">挂载</span>` +
+      `</button>`
+    )).join('');
+  }
+
+  function openCustomDrawer(editMode) {
+    if ($('kickoffSkillDrawer')) $('kickoffSkillDrawer').hidden = true;
+    const drawer = $('kickoffCustomDrawer');
+    if (!drawer) return;
+    $('customModeId').value = editMode ? editMode.id : '';
+    $('customModeTitle').value = editMode ? editMode.title : '';
+    $('customModeHint').value = editMode ? (editMode.hint || '') : '';
+    $('customModePrompt').value = editMode ? (editMode.promptText || '') : '';
+    drawer.hidden = false;
+    $('customModeTitle').focus();
+  }
+
+  if ($('mountSkillBtn')) {
+    $('mountSkillBtn').addEventListener('click', async () => {
+      if ($('kickoffCustomDrawer')) $('kickoffCustomDrawer').hidden = true;
+      const drawer = $('kickoffSkillDrawer');
+      if (!drawer) return;
+      const willOpen = drawer.hidden;
+      drawer.hidden = !willOpen;
+      if (willOpen) {
+        renderSkillPicker();
+        void loadLocalSkillPreviews();
+        if ($('kickoffSkillSearch')) $('kickoffSkillSearch').focus();
+      }
+    });
+  }
+  if ($('closeSkillDrawerBtn')) {
+    $('closeSkillDrawerBtn').addEventListener('click', () => {
+      if ($('kickoffSkillDrawer')) $('kickoffSkillDrawer').hidden = true;
+    });
+  }
+  if ($('kickoffSkillSearch')) {
+    $('kickoffSkillSearch').addEventListener('input', renderSkillPicker);
+  }
+  if ($('kickoffSkillPicker')) {
+    $('kickoffSkillPicker').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-mount-slug]');
+      if (!btn) return;
+      const slug = btn.dataset.mountSlug;
+      const info = state.localSkillMap[slug];
+      if (!slug) return;
+      state.kickoffModes.push({
+        id: 'skill_' + slug + '_' + Date.now().toString(36),
+        kind: 'skill',
+        title: (info && info.title) ? info.title : slug,
+        hint: (info && info.summary) ? info.summary.slice(0, 48) : `挂载本地 $${slug}`,
+        enabled: true,
+        skillSlug: slug
+      });
+      state.dirty = true;
+      renderKickoffModes();
+      renderSkillPicker();
+      scheduleAutoSave();
+    });
+  }
+
+  if ($('addCustomModeBtn')) {
+    $('addCustomModeBtn').addEventListener('click', () => {
+      const drawer = $('kickoffCustomDrawer');
+      if (drawer && !drawer.hidden && !$('customModeId').value) {
+        drawer.hidden = true;
+      } else {
+        openCustomDrawer(null);
+      }
+    });
+  }
+  if ($('cancelCustomModeBtn')) {
+    $('cancelCustomModeBtn').addEventListener('click', () => {
+      if ($('kickoffCustomDrawer')) $('kickoffCustomDrawer').hidden = true;
+    });
+  }
+  const CUSTOM_MODE_TEMPLATES = {
+    scaffold: {
+      title: '项目架构初始化',
+      hint: '新工作区建四件骨架：项目规则 / SESSION-STATE / CLAUDE / AGENTS',
+      prompt: [
+        '我现在已经进入一个新工程项目的工作区。',
+        '',
+        '请你先不要写业务代码，先帮我建立并完善本项目的协作架构。你可以主动询问我项目定位、使用对象、技术栈、启动方式、部署方式、数据库、仓库地址及禁止事项；一次只问一个关键问题，等我回答后再继续。',
+        '',
+        '请按以下顺序执行：',
+        '',
+        '1. 先检查当前工作区根目录已有文件和目录。',
+        '2. 判断这是新项目还是已有项目。',
+        '3. 如果发现已有 AGENTS.md、CLAUDE.md、README.md、项目交接文档或类似规则文件，先读取并提炼真实信息，不要覆盖原有有效内容。',
+        '4. 在当前工作区根目录建立或完善以下四个核心文件：',
+        '',
+        '- 【项目名】多Agent协作.md',
+        '  - 项目定位',
+        '  - 项目边界：负责什么、不负责什么',
+        '  - 技术栈与入口',
+        '  - 专属口径',
+        '  - 运维与部署',
+        '  - 禁止事项',
+        '',
+        '- SESSION-STATE.md',
+        '  - 现在做到哪',
+        '  - 已验证 / 未验证',
+        '  - 下一步',
+        '  - 卡点与失败尝试',
+        '',
+        '- CLAUDE.md',
+        '  - 写入适用于当前项目的 Claude 规则入口',
+        '  - 不要把完整规则正文重复复制进去',
+        '',
+        '- AGENTS.md',
+        '  - 写入当前项目真正需要的 Agent 规则正文',
+        '  - 不要只写一个无法解析的路径指针',
+        '  - 内容必须与项目规则和当前状态保持一致',
+        '',
+        '5. 所有文件使用 UTF-8 无 BOM、LF 换行。',
+        '6. 不编造技术栈、命令、数据库、账号、域名或部署信息；不知道的内容明确写“待补充”。',
+        '7. 不读取、不记录、不打印密码、令牌、数据库连接串、service_role key 或真实学生隐私信息。',
+        '8. 不删除、不移动、不覆盖已有用户文件；如果发现冲突，先询问我。',
+        '9. 完成后逐个检查四个文件是否存在，并报告：文件路径、文件大小、是否符合结构要求、哪些内容已经确认、哪些内容仍待我补充。',
+        '10. 最后更新 SESSION-STATE.md，记录本次初始化和验证证据。',
+        '',
+        '注意：',
+        '',
+        '- 你只操作当前工作区，不要假设任何固定的父级目录。',
+        '- 不要自动创建 GitHub 仓库、发布网站、连接数据库或执行破坏性操作。',
+        '- 如果缺少关键信息，先询问我，不要自行猜测。'
+      ].join('\n')
+    },
+    review: {
+      title: '严格代码复核',
+      hint: '只找真问题，不夸不凑数，逐条给文件行号与证据',
+      prompt: '请以严格代码复核视角检查本次改动：只列真实风险、边界漏洞、回归隐患与未同步项，每条必须附具体文件路径、行号与可复现证据，不要客套凑字数。'
+    },
+    release: {
+      title: '发版前自检',
+      hint: '语法检查 + 构建校验 + 线上回归，不留未验项',
+      prompt: '发布前请逐项完成：1）语法与构建校验；2）确认敏感文件未入 git；3）线上真实验证核心链路；4）按证据覆盖矩阵逐项汇报结果，未测项必须标 [未验证]。'
+    },
+    bugfix: {
+      title: '只修根因不乱改',
+      hint: '先定位源头再动手，排查同类隐患一次根除',
+      prompt: '请先定位报错或异常的真实根因，再一次性把同类源头隐患和上下游写入点彻底修干净；不要做表面打补丁，也不要顺手改动无关功能。'
+    },
+    starter: {
+      title: '开局通用提示词',
+      hint: '已有项目的新窗口接手：先读规则与交接文档，再定位改动位置',
+      prompt: [
+        '【新窗口开局 · 接手与开工准备】',
+        '',
+        '我现在已经进入一个**已有项目**的工作区。这个项目有自己的规则文件、状态文档和交接文档，你不了解它的历史和细节，这是正常的。',
+        '',
+        '请严格按下面顺序执行。**任何一步没做完，不许进入下一步动手改代码。**',
+        '',
+        '## 第一步：先读规则，不要先读代码',
+        '',
+        '1. 先列出当前工作区根目录的文件和目录，确认项目根在哪。',
+        '2. 读取容器级总规则（如果存在，路径可能是 `..\\多Agent协作.md` 或上级目录下的同名文件）。',
+        '3. 读取项目根目录下的项目规则：`<项目名>多Agent协作.md`。',
+        '4. 读取项目根目录下的当前状态：`SESSION-STATE.md`（这是判断「现在真实做到哪」的唯一依据）。',
+        '5. 如果存在 `TASKS/` 目录，列出其中的交接文档，并读取与本任务相关的那一份。',
+        '6. 如果存在 `README.md` 并且项目较复杂，也读一下。',
+        '',
+        '读完后，用不超过 10 行向我复述：这个项目的定位、技术栈入口、当前阶段、已知卡点。**如果我说的任务和这些文件里的信息冲突，先问我，不要自行选择执行哪一边。**',
+        '',
+        '## 第二步：我告诉你任务之后，先定位，再提方案',
+        '',
+        '我不知道具体要在哪个文件改，**你要自己定位，并且把定位过程说清楚**：',
+        '',
+        '- 明确这个任务落在哪个目录、哪个文件、哪个函数或哪一段样式；',
+        '- 用搜索（例如按关键字全仓检索）找到真实位置，**不要靠猜文件名**；',
+        '- 如果同一个功能有多处实现（前端、后端、插件、生成物），全部列出来，说明哪些必须一起改，哪些不要动；',
+        '- 把定位结果先发给我确认，我确认后再动手。',
+        '',
+        '## 第三步：动手前的三件事',
+        '',
+        '1. **确认改动范围**：列清楚要改的文件清单（绝对路径），以及明确不改的文件。',
+        '2. **确认验收方式**：每一条需求对应一条可执行的验证命令或可观察的结果，不要说「弄好点」。',
+        '3. **确认破坏性操作**：涉及删除文件、改数据库、动令牌或隐私数据，一律先问我。',
+        '',
+        '## 第四步：执行与交付',
+        '',
+        '- 一次做完，不做「先做一半看看」。',
+        '- 遇到报错或权限拦截，说明原因并给出下一步，不要静默跳过。',
+        '- 收尾时更新 `SESSION-STATE.md`：现在做到哪、已验证、未验证、下一步、卡点。',
+        '- 最终汇报必须给**总账**：一共几条任务、做完几条、卡住几条（分别是什么）。',
+        '- 只有真跑过验证命令的才写「已验证」，没跑的必须写「未验证」。',
+        '',
+        '## 硬性约束',
+        '',
+        '- 不读取、不打印、不写入任何密码、令牌、数据库连接串、密钥。',
+        '- 不删除或移动已有文件，除非我明确要求，且删除前先确认绝对路径。',
+        '- 不编造技术栈、命令、路径、账号或部署信息；不知道就写「待确认」并问我。',
+        '- 全部中文回复。',
+        '',
+        '现在请先完成第一步，把规则文件读到位的结论告诉我，然后等我给任务。'
+      ].join('\n')
+    }
+  };
+
+  if ($('copyStarterPromptBtn')) {
+    $('copyStarterPromptBtn').addEventListener('click', async () => {
+      const btn = $('copyStarterPromptBtn');
+      const tpl = CUSTOM_MODE_TEMPLATES.starter;
+      let text = composePrompt({
+        mode: 'single',
+        roles: state.roles,
+        kickoffModes: [{ id: 'builtin_starter', kind: 'custom', title: tpl.title, enabled: true, promptText: tpl.prompt }],
+        skillMap: state.localSkillMap
+      });
+      if (!text) return;
+      const mountedRules = getMountedRulesText();
+      if (mountedRules) text = `${text}\n\n${mountedRules}`;
+      const res = await orcaApi.plugin.request('clipboard.copy', { text });
+      const ok = !!(res && res.ok);
+      flashButton(btn, ok ? '已复制 ✓' : '复制失败', ok ? 'state-ok' : 'state-danger');
+    });
+  }
+
+  if ($('copyScaffoldPromptBtn')) {
+    $('copyScaffoldPromptBtn').addEventListener('click', async () => {
+      const btn = $('copyScaffoldPromptBtn');
+      const tpl = CUSTOM_MODE_TEMPLATES.scaffold;
+      const text = composePrompt({
+        mode: 'single',
+        roles: state.roles,
+        kickoffModes: [{ id: 'builtin_scaffold', kind: 'custom', title: tpl.title, enabled: true, promptText: tpl.prompt }],
+        skillMap: state.localSkillMap
+      });
+      if (!text) return;
+      const res = await orcaApi.plugin.request('clipboard.copy', { text });
+      const ok = !!(res && res.ok);
+      flashButton(btn, ok ? '已复制 ✓' : '复制失败', ok ? 'state-ok' : 'state-danger');
+    });
+  }
+
+  if ($('kickoffTplRow')) {
+    $('kickoffTplRow').addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-ktpl]');
+      if (!chip) return;
+      const tpl = CUSTOM_MODE_TEMPLATES[chip.dataset.ktpl];
+      if (!tpl) return;
+      $('customModeTitle').value = tpl.title;
+      $('customModeHint').value = tpl.hint;
+      $('customModePrompt').value = tpl.prompt;
+      $('customModePrompt').focus();
+    });
+  }
+
+  if ($('saveCustomModeBtn')) {
+    $('saveCustomModeBtn').addEventListener('click', () => {
+      const editId = String($('customModeId').value || '').trim();
+      const title = String($('customModeTitle').value || '').trim();
+      const hint = String($('customModeHint').value || '').trim();
+      const promptText = String($('customModePrompt').value || '').trim();
+      if (!title || !promptText) {
+        flashButton($('saveCustomModeBtn'), '请填名称与正文', 'state-danger');
+        return;
+      }
+      if (editId) {
+        state.kickoffModes = state.kickoffModes.map((m) => (
+          m.id === editId ? { ...m, title, hint, promptText } : m
+        ));
+      } else {
+        state.kickoffModes.push({
+          id: 'custom_mode_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+          kind: 'custom',
+          title,
+          hint: hint || promptText.slice(0, 32),
+          enabled: true,
+          promptText
+        });
+      }
+      if ($('kickoffCustomDrawer')) $('kickoffCustomDrawer').hidden = true;
+      state.dirty = true;
+      renderKickoffModes();
+      scheduleAutoSave();
+    });
+  }
+
+  // 两个列表（挂载提示词 / 挂载 Skill）都用 data-k* 标记，统一绑在容器上代理
+  if ($('dispatchHub')) {
+    $('dispatchHub').addEventListener('change', (e) => {
+      const inp = e.target.closest('input[data-ktoggle]');
+      if (!inp) return;
+      const kid = inp.dataset.ktoggle;
+      state.kickoffModes = state.kickoffModes.map((m) => (m.id === kid ? { ...m, enabled: Boolean(inp.checked) } : m));
+      state.deepBrief = state.kickoffModes.some((m) => m.id === DEFAULT_DEEP_ASK_ID && m.enabled);
+      state.dirty = true;
+      renderKickoffModes();
+      scheduleAutoSave();
+    });
+
+    $('dispatchHub').addEventListener('click', async (e) => {
+      const btn = e.target.closest('[data-kact]');
+      if (!btn) return;
+      const act = btn.dataset.kact;
+      const kid = btn.dataset.kid;
+      const target = state.kickoffModes.find((m) => m.id === kid);
+      if (!target) return;
+      if (act === 'copy') {
+        const text = composePrompt({
+          mode: 'single',
+          roles: state.roles,
+          kickoffModes: [{ ...target, enabled: true }],
+          skillMap: state.localSkillMap
+        });
+        if (!text) return;
+        const res = await orcaApi.plugin.request('clipboard.copy', { text });
+        clearTimeout(Number(btn.dataset.copyTimer || 0));
+        const ok = !!(res && res.ok);
+        btn.textContent = ok ? '已复制 ✓' : '失败';
+        btn.classList.remove('is-copied', 'confirm-del');
+        btn.classList.add(ok ? 'is-copied' : 'confirm-del');
+        btn.dataset.copyTimer = String(setTimeout(() => {
+          if (btn.isConnected) {
+            btn.textContent = '复制';
+            btn.classList.remove('is-copied', 'confirm-del');
+          }
+        }, 1800));
+        return;
+      }
+      if (act === 'edit') {
+        openCustomDrawer(target);
+        return;
+      }
+      if (act === 'del') {
+        if (btn.dataset.confirm !== '1') {
+          btn.dataset.confirm = '1';
+          btn.textContent = '再点确认';
+          btn.classList.add('confirm-del');
+          setTimeout(() => {
+            if (btn.isConnected && btn.dataset.confirm === '1') {
+              btn.dataset.confirm = '';
+              btn.textContent = '删';
+              btn.classList.remove('confirm-del');
+            }
+          }, 2600);
+          return;
+        }
+        state.kickoffModes = state.kickoffModes.filter((m) => m.id !== kid);
+        state.dirty = true;
+        renderKickoffModes();
+        renderSkillPicker();
+        scheduleAutoSave();
+      }
+    });
+
+    $('dispatchHub').addEventListener('dblclick', (e) => {
+      const titleEl = e.target.closest('.kickoff-title[data-ktitle]');
+      if (!titleEl) return;
+      const kid = titleEl.dataset.ktitle;
+      const target = state.kickoffModes.find((m) => m.id === kid);
+      if (!target) return;
+      const orig = target.title || '';
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.className = 'kickoff-title-edit';
+      inp.value = orig;
+      titleEl.replaceWith(inp);
+      inp.focus();
+      inp.select();
+      let done = false;
+      const commit = (save) => {
+        if (done) return;
+        done = true;
+        const next = save ? inp.value.trim() : '';
+        if (next && next !== orig) {
+          state.kickoffModes = state.kickoffModes.map((m) => (m.id === kid ? { ...m, title: next } : m));
+          state.dirty = true;
+          scheduleAutoSave();
+        }
+        renderKickoffModes();
+      };
+      inp.addEventListener('keydown', (ke) => {
+        if (ke.key === 'Enter') { ke.preventDefault(); commit(true); }
+        else if (ke.key === 'Escape') { ke.preventDefault(); commit(false); }
+      });
+      inp.addEventListener('blur', () => commit(true));
+    });
+  }
+
+  /* 悬停 1000ms Hover Intent + Viewport Collision Clamping 完整提示词预览浮层 */
+  (function initKickoffHoverPreview() {
+    const listEl = $('dispatchHub');
+    const pop = $('deepBriefPreview');
+    if (!listEl || !pop) return;
+    const HOVER_INTENT_MS = 1500;
+    const GRACE_MS = 200;
+    let showTimer = null;
+    let hideTimer = null;
+    let hoveredItem = null;
+
+    function renderModePreview(mode) {
+      const pv = getModePreviewData(mode, state.localSkillMap);
+      const bodyHtml = pv.type === 'list'
+        ? `<ol class="deep-brief-preview-list">${pv.lines.map((r) => `<li>${esc(r)}</li>`).join('')}</ol>`
+        : `<pre class="deep-brief-preview-text">${esc(pv.text)}</pre>`;
+      pop.innerHTML =
+        `<div class="deep-brief-preview-head">` +
+          `<span>${esc(pv.header)}</span>` +
+          `<span>${mode.enabled ? '已开启' : '未开启'}</span>` +
+        `</div>` +
+        bodyHtml;
+    }
+
+    function positionPreviewClamped(anchorEl) {
+      const rect = anchorEl.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const margin = 8;
+      pop.style.maxHeight = `${Math.max(120, Math.min(Math.round(vh * 0.62), vh - margin * 2))}px`;
+      pop.style.left = `${Math.min(12, Math.max(6, Math.round(vw * 0.03)))}px`;
+      pop.style.right = `${Math.min(12, Math.max(6, Math.round(vw * 0.03)))}px`;
+      pop.style.visibility = 'hidden';
+      pop.hidden = false;
+      const popH = pop.offsetHeight || 180;
+      const spaceBelow = vh - rect.bottom - margin;
+      const spaceAbove = rect.top - margin;
+      let top = rect.bottom + 6;
+      if (popH + 6 > spaceBelow && spaceAbove > spaceBelow) {
+        top = rect.top - 6 - popH;
+      }
+      top = Math.max(margin, Math.min(top, vh - popH - margin));
+      pop.style.top = `${Math.round(top)}px`;
+      pop.style.visibility = 'visible';
+    }
+
+    function hidePreviewNow() {
+      clearTimeout(showTimer);
+      clearTimeout(hideTimer);
+      showTimer = null;
+      hideTimer = null;
+      hoveredItem = null;
+      pop.hidden = true;
+    }
+
+    function scheduleHide() {
+      clearTimeout(showTimer);
+      clearTimeout(hideTimer);
+      showTimer = null;
+      hideTimer = setTimeout(() => {
+        hideTimer = null;
+        hoveredItem = null;
+        pop.hidden = true;
+      }, GRACE_MS);
+    }
+
+    listEl.addEventListener('mouseover', (e) => {
+      if (listEl.querySelector('.kickoff-title-edit')) { hidePreviewNow(); return; }
+      const item = e.target.closest('.kickoff-item');
+      if (!item) return;
+      clearTimeout(hideTimer);
+      hideTimer = null;
+      if (item === hoveredItem && (showTimer !== null || !pop.hidden)) return;
+      hoveredItem = item;
+      clearTimeout(showTimer);
+      const kid = item.dataset.kid;
+      showTimer = setTimeout(() => {
+        showTimer = null;
+        if (listEl.querySelector('.kickoff-title-edit')) return;
+        if (hoveredItem !== item || !item.isConnected) return;
+        const mode = state.kickoffModes.find((m) => m.id === kid);
+        if (!mode) return;
+        renderModePreview(mode);
+        positionPreviewClamped(item);
+      }, HOVER_INTENT_MS);
+    });
+
+    listEl.addEventListener('dblclick', hidePreviewNow, true);
+    listEl.addEventListener('mousedown', (e) => {
+      if (e.target.closest('.kickoff-title')) hidePreviewNow();
+    }, true);
+
+    listEl.addEventListener('mouseout', (e) => {
+      if (!hoveredItem) return;
+      const related = e.relatedTarget;
+      if (related && (hoveredItem.contains(related) || pop.contains(related))) return;
+      scheduleHide();
+    });
+
+    listEl.addEventListener('click', (e) => {
+      if (e.target.closest('.switch') || e.target.closest('[data-kact]')) {
+        hidePreviewNow();
+      }
+    });
+
+    pop.addEventListener('mouseenter', () => { clearTimeout(hideTimer); });
+    pop.addEventListener('mouseleave', scheduleHide);
+    window.addEventListener('scroll', hidePreviewNow, true);
+  })();
+
+  $('copyBtn').addEventListener('click', async () => {
+    const res = await orcaApi.plugin.request('clipboard.copy', { text: buildPrompt() });
+    flashButton($('copyBtn'), res && res.ok ? '已复制 ✓' : '复制失败', res && res.ok ? 'state-ok' : 'state-danger');
+  });
+
+  // 使用下面的 Skills：只把已开开关的 Skill 调用清单复制出来（与「多Agent协作指令」完全独立）
+  if ($('useSkillsBtn')) {
+    $('useSkillsBtn').addEventListener('click', async () => {
+      const btn = $('useSkillsBtn');
+      const on = modesByKind('skill').filter((m) => m.enabled);
+      if (!on.length) {
+        flashButton(btn, '下方没有打开的 Skill', 'state-danger');
+        return;
+      }
+      const lines = [];
+      for (const m of on) {
+        if (m.kind === 'builtin' && m.skillSlug === 'orca-deep-ask') {
+          lines.push('$orca-deep-ask', '【开局硬门控：先完整执行 $orca-deep-ask 六条铁律，未获确认前不写代码、不改文件、不启动子代理】');
+          lines.push(...DEEP_ASK_RULES.map((r, i) => `${i + 1}. ${r}`));
+        } else if (m.kind === 'skill' && m.skillSlug) {
+          const live = state.localSkillMap[m.skillSlug];
+          lines.push(`$${m.skillSlug}`);
+          if (live && live.rawSnippet) lines.push(`【挂载模式：${m.title}（严格遵循 $${m.skillSlug}）】`, live.rawSnippet);
+          else if (m.hint) lines.push(`【挂载模式：${m.title}】${m.hint}`);
+        }
+        lines.push('');
+      }
+      const text = lines.join('\n').trim();
+      const res = await orcaApi.plugin.request('clipboard.copy', { text });
+      flashButton(btn, res && res.ok ? `已复制 ${on.length} 个 ✓` : '复制失败', res && res.ok ? 'state-ok' : 'state-danger');
+    });
+  }
+
+  $('scanBtn').addEventListener('click', async () => {
+    const btn = $('scanBtn');
+    const lbl = btn.querySelector('.btn-label');
+    btn.classList.add('spin');
+    btn.classList.remove('ok', 'state-danger');
+    btn.disabled = true;
+    if (lbl) lbl.textContent = '重扫中…';
+    try {
+      const [env] = await Promise.all([
+        orcaApi.plugin.request('env.detect'),
+        loadLocalSkillPreviews()
+      ]);
+      state.env = env;
+      renderKickoffModes();
+      renderAll();
+      btn.classList.add('ok');
+      if (lbl) lbl.textContent = '已重扫 ✓';
+      setTimeout(() => {
+        btn.classList.remove('ok');
+        if (lbl) lbl.textContent = btn.dataset.origLabel || '重扫本机 Agent';
+      }, 1800);
+    } catch {
+      // 重扫失败必须给红色反馈，不能只留「重扫中…」让用户以为卡住
+      btn.classList.remove('ok');
+      btn.classList.add('state-danger');
+      if (lbl) lbl.textContent = '重扫失败';
+      setTimeout(() => {
+        btn.classList.remove('state-danger');
+        if (lbl && !btn.classList.contains('ok')) lbl.textContent = btn.dataset.origLabel || '重扫本机 Agent';
+      }, 2100);
+    } finally {
+      btn.classList.remove('spin');
+      btn.disabled = false;
+      if (lbl && !btn.classList.contains('ok') && !btn.classList.contains('state-danger')) {
+        lbl.textContent = btn.dataset.origLabel || '重扫本机 Agent';
+      }
+    }
+  });
+
+  function countAvailableUpdates(upd) {
+    let n = 0;
+    if (upd && upd.pluginUpdate && upd.pluginUpdate.hasUpdate) n += 1;
+    if (upd && Array.isArray(upd.skillUpdates)) {
+      n += upd.skillUpdates.filter((s) => s.hasUpdate).length;
+    }
+    return n;
+  }
+
+  function syncCheckBtnState(upd) {
+    const btn = $('checkUpdBtn');
+    if (!btn) return;
+    const n = countAvailableUpdates(upd);
+    const lbl = btn.querySelector('.btn-label');
+    btn.classList.remove('state-checking', 'state-updating', 'state-update', 'state-ok', 'state-danger');
+    if (n > 0) {
+      // 有待更新：按钮进入「待更新」常驻态，不再弹回「检查更新」。
+      // 此时按钮的点击语义变成「执行更新」，由 checkUpdBtn 的 updReady 分支接管。
+      btn.dataset.updReady = '1';
+      btn.dataset.origLabel = `待更新 (${n})`;
+      if (lbl) lbl.textContent = `待更新 (${n})`;
+      btn.classList.add('state-update');
+      btn.title = `发现 ${n} 项新版本，点击即从 GitHub 拉取并同步到本机各 Agent`;
+    } else {
+      delete btn.dataset.updReady;
+      btn.dataset.origLabel = '检查更新';
+      if (lbl) lbl.textContent = '检查更新';
+      btn.title = '检查更新：检查 GitHub 仓库是否有新版本';
+    }
+  }
+
+  async function runUpdateAll(btn) {
+    const upd = state.lastUpd;
+    const skills = (upd && Array.isArray(upd.skillUpdates)) ? upd.skillUpdates.filter((s) => s.hasUpdate) : [];
+    const pluginUpd = (upd && upd.pluginUpdate && upd.pluginUpdate.hasUpdate) ? upd.pluginUpdate : null;
+    // 注意：这里**不再**提前 delete updReady。
+    // 它决定「点一下是继续更新」还是「重新检查」，也决定 flashButton 复位后要不要恢复琥珀高亮；
+    // 每个终态分支负责把它设成正确值（refreshed 走 syncCheckBtnState，检查失败走回滚）。
+    if (!skills.length && !pluginUpd) {
+      syncCheckBtnState(null);
+      return;
+    }
+    btn.disabled = true;
+    btn.classList.remove('state-checking', 'state-update', 'state-ok', 'state-danger');
+    btn.classList.add('loading', 'state-updating');
+    const lbl = btn.querySelector('.btn-label');
+    if (lbl) lbl.textContent = '更新中…';
+    let anyFail = false;
+    let pluginInstalled = false;
+    let needApprove = false;
+    try {
+      for (const s of skills) {
+        const res = await orcaApi.plugin.request('updates.applySkill', {
+          slug: s.slug,
+          version: s.remoteVersion,
+          zipUrl: s.zipUrl,
+          sourceType: s.sourceType === 'github' ? 'github' : 'community',
+          githubRepo: s.githubRepo || undefined,
+          remoteSha: s.remoteSha || undefined
+        });
+        if (!res || !res.ok) anyFail = true;
+      }
+      if (pluginUpd) {
+        const res = await orcaApi.plugin.request('updates.applyPlugin', {
+          slug: pluginUpd.slug,
+          version: pluginUpd.remoteVersion,
+          zipUrl: pluginUpd.zipUrl
+        });
+        if (res && res.ok) {
+          if (res.installed) pluginInstalled = true;
+          else needApprove = true;
+        } else {
+          anyFail = true;
+        }
+      }
+      if (pluginInstalled) {
+        // 只有真的装上/覆盖了新版本，才允许说「更新成功」
+        try { localStorage.setItem('yeye_just_updated', '1'); } catch {}
+        btn.classList.remove('loading', 'state-updating');
+        btn.classList.add('state-ok');
+        if (lbl) lbl.textContent = '更新成功 ✓';
+        setTimeout(() => { location.reload(); }, 900);
+        return;
+      }
+      const refreshed = await orcaApi.plugin.request('updates.check').catch(() => null);
+      // 先算剩余条数再渲染：renderUpdates 会把按钮重置为「检查更新 / 待更新」，
+      // 必须让 syncCheckBtnState 先跑完，后面的 flashButton 才能覆盖成结果文案。
+      const after = refreshed ? countAvailableUpdates(refreshed) : 0;
+      if (refreshed) renderUpdates(refreshed);
+      else {
+        // 检查失败 ≠ 已是最新：按更新前的快照把「待更新 (N)」和点击语义（点=继续更新）原样恢复，
+        // 否则按钮会掉回「检查更新」，用户点一下变成重新检查，看起来像什么都没做。
+        syncCheckBtnState(state.lastUpd);
+      }
+      btn.classList.remove('state-updating');
+      if (needApprove) {
+        flashButton(btn, '新权限需授权(已复制命令)', 'state-danger');
+      } else if (anyFail) {
+        flashButton(btn, '部分更新失败', 'state-danger');
+      } else if (!refreshed) {
+        // 更新动作跑完了，但复查失败：说清是「检查失败」，不许说成「已是最新」
+        flashButton(btn, '检查失败，请重试', 'state-danger');
+      } else if (after > 0) {
+        // 跑了更新但仍有剩余：说清还剩几项（旧的含糊说法已删除）
+        const names = [];
+        if (refreshed && refreshed.pluginUpdate && refreshed.pluginUpdate.hasUpdate) names.push('插件本体');
+        if (refreshed && Array.isArray(refreshed.skillUpdates)) {
+          refreshed.skillUpdates.filter((s) => s.hasUpdate).forEach((s) => names.push(s.slug || s.name || 'Skill'));
+        }
+        btn.title = `仍有未更新项：${names.join('、')}（共 ${after} 项）`;
+        flashButton(btn, `待更新 (${after})`, 'state-update');
+      } else {
+        flashButton(btn, '已是最新 ✓', 'state-ok');
+      }
+    } catch {
+      btn.classList.remove('state-updating');
+      flashButton(btn, '更新失败', 'state-danger');
+    } finally {
+      btn.classList.remove('loading', 'state-updating');
+      if (!pluginInstalled) btn.disabled = false;
+    }
+  }
+
+  $('checkUpdBtn').addEventListener('click', async () => {
+    const btn = $('checkUpdBtn');
+    if (btn.dataset.updReady === '1') {
+      await runUpdateAll(btn);
+      return;
+    }
+    btn.disabled = true;
+    btn.classList.remove('state-update', 'state-updating', 'state-ok', 'state-danger');
+    btn.classList.add('loading', 'state-checking');
+    const lbl = btn.querySelector('.btn-label');
+    if (lbl) lbl.textContent = '检查中…';
+    const t0 = Date.now();
+    try {
+      const upd = await orcaApi.plugin.request('updates.check');
+      const wait = Math.max(0, 420 - (Date.now() - t0));
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      btn.classList.remove('state-checking');
+      const updCount = countAvailableUpdates(upd);
+      if (!upd || !upd.ok) {
+        if (upd) renderUpdates(upd);
+        flashButton(btn, '网络异常', 'state-danger');
+      } else {
+        // renderUpdates 内部已调用 syncCheckBtnState：
+        // 有待更新 → 按钮停在「待更新 (N)」；没有 → 停在「检查更新」。
+        renderUpdates(upd);
+        if (updCount === 0) flashButton(btn, '已是最新 ✓', 'state-ok');
+      }
+    } catch (e) {
+      btn.classList.remove('state-checking');
+      btn.title = (e && e.message) ? String(e.message) : '检查失败';
+      flashButton(btn, '检查失败', 'state-danger');
+    } finally {
+      btn.classList.remove('loading', 'state-checking');
+      btn.disabled = false;
+    }
+  });
+
+  function switchTab(tab) {
+    state.activeTab = tab;
+    if (tab === 'skills') {
+      state.seenSkillsTab = true;
+      const badge = $('skillsBadge');
+      if (badge) badge.hidden = true;
+    }
+    $('paneDispatch').hidden = tab !== 'dispatch';
+    $('paneSkills').hidden = tab !== 'skills';
+    if ($('paneRules')) $('paneRules').hidden = tab !== 'rules';
+    document.querySelectorAll('.top-tabs .tab-btn').forEach((b) => {
+      const on = b.getAttribute('data-tab') === tab;
+      b.classList.toggle('active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    const ind = $('tabIndicator');
+    if (ind) {
+      const offset = tab === 'skills' ? '100%' : (tab === 'rules' ? '200%' : '0');
+      ind.style.transform = `translateX(${offset})`;
+    }
+    if (window.HXGlisse && window.HXGlisse.scan) {
+      requestAnimationFrame(() => window.HXGlisse.scan(document));
+    }
+  }
+
+  document.querySelector('.top-tabs').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-tab]');
+    if (!b) return;
+    const tab = b.getAttribute('data-tab');
+    switchTab(tab);
+    if (tab === 'skills' && !state.lastUpd) {
+      $('rescanSkillsBtn').click();
+    }
+  });
+
+  $('skillSearch').addEventListener('input', (e) => {
+    state.skillQuery = e.target.value || '';
+    renderStore(state.lastUpd);
+  });
+
+  async function runGithubImport() {
+    const inp = $('ghImportInput');
+    const btn = $('ghImportBtn');
+    if (!inp || !btn || btn.disabled) return;
+    const url = inp.value.trim();
+    if (!url) {
+      flashButton(btn, '请粘贴链接', 'state-danger');
+      inp.focus();
+      return;
+    }
+    btn.disabled = true;
+    inp.disabled = true;
+    btn.classList.add('loading');
+    const lbl = btn.querySelector('.btn-label');
+    if (lbl) lbl.textContent = '导入中…';
+    try {
+      const res = await orcaApi.plugin.request('updates.importGithub', { url });
+      if (res && res.ok) {
+        inp.value = '';
+        const cnt = Array.isArray(res.imported) ? res.imported.length : 0;
+        const upd = await orcaApi.plugin.request('updates.check').catch(() => null);
+        if (upd) renderUpdates(upd);
+        flashButton(btn, `已导入 ${cnt} 项 ✓`, 'state-ok');
+      } else {
+        const msg = (res && res.error) ? String(res.error) : '导入失败';
+        btn.title = msg;
+        flashButton(btn, msg.length > 16 ? '导入失败' : msg, 'state-danger');
+      }
+    } catch (err) {
+      const msg = err && err.message ? String(err.message) : '导入失败';
+      btn.title = msg;
+      flashButton(btn, '导入失败', 'state-danger');
+    } finally {
+      btn.classList.remove('loading');
+      btn.disabled = false;
+      inp.disabled = false;
+    }
+  }
+
+  if ($('ghImportBtn')) {
+    $('ghImportBtn').addEventListener('click', runGithubImport);
+  }
+  if ($('ghImportInput')) {
+    $('ghImportInput').addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        runGithubImport();
+      }
+    });
+  }
+
+  $('skillFilterRow').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-sf]');
+    if (!b) return;
+    state.skillFilter = b.getAttribute('data-sf');
+    $('skillFilterRow').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+    renderStore(state.lastUpd);
+  });
+
+  $('radarPills').addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-toggle-target]');
+    if (!btn) return;
+    const name = btn.getAttribute('data-toggle-target');
+    btn.disabled = true;
+    try {
+      await orcaApi.plugin.request('updates.toggleTarget', { name });
+      const upd = await orcaApi.plugin.request('updates.check');
+      renderUpdates(upd);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('pruneBtn').addEventListener('click', async () => {
+    const btn = $('pruneBtn');
+    if (btn.dataset.confirmPrune !== '1') {
+      btn.dataset.confirmPrune = '1';
+      flashButton(btn, '再点确认清理', 'state-danger');
+      setTimeout(() => { delete btn.dataset.confirmPrune; }, 2500);
+      return;
+    }
+    delete btn.dataset.confirmPrune;
+    btn.disabled = true;
+    btn.classList.add('loading');
+    const lbl = btn.querySelector('.btn-label');
+    if (lbl) lbl.textContent = '清理中…';
+    try {
+      const res = await orcaApi.plugin.request('updates.pruneDisabled');
+      if (res && res.ok) {
+        flashButton(btn, `已清理 ${res.removedCount} 处 ✓`, 'state-ok');
+        setTimeout(() => {
+          orcaApi.plugin.request('updates.check').then(renderUpdates).catch(() => {});
+        }, 900);
+      } else {
+        flashButton(btn, '清理失败', 'state-danger');
+      }
+    } finally {
+      btn.classList.remove('loading');
+      btn.disabled = false;
+    }
+  });
+
+  $('rescanSkillsBtn').addEventListener('click', async () => {
+    const btn = $('rescanSkillsBtn');
+    btn.disabled = true;
+    btn.classList.add('loading');
+    const lbl = btn.querySelector('.btn-label');
+    if (lbl) lbl.textContent = '扫描中…';
+    const t0 = Date.now();
+    try {
+      const upd = await orcaApi.plugin.request('updates.check');
+      const wait = Math.max(0, 350 - (Date.now() - t0));
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      renderUpdates(upd);
+      flashButton(btn, '已刷新 ✓', 'state-ok');
+    } catch (err) {
+      flashButton(btn, '扫描失败', 'state-danger');
+      const listEl = $('storeList');
+      if (listEl) listEl.innerHTML = `<div class="store-empty">扫描出错：${esc(err && err.message ? err.message : String(err))}</div>`;
+    } finally {
+      btn.classList.remove('loading');
+      btn.disabled = false;
+    }
+  });
+
+  $('syncAllBtn').addEventListener('click', async () => {
+    const btn = $('syncAllBtn');
+    btn.disabled = true;
+    btn.classList.add('loading');
+    const lbl = btn.querySelector('.btn-label');
+    if (lbl) lbl.textContent = '补齐中…';
+    try {
+      const res = await orcaApi.plugin.request('updates.syncAllMissing');
+      if (res && res.ok) {
+        const msg = res.totalMissing === 0
+          ? '已全端同步 ✓'
+          : `已补齐 ${res.fixedSkills} 项 ✓`;
+        flashButton(btn, msg, 'state-ok');
+        setTimeout(() => {
+          orcaApi.plugin.request('updates.check').then(renderUpdates).catch(() => {});
+        }, 900);
+      } else if (res && res.fixedSkills > 0 && res.failedSkills > 0) {
+        flashButton(btn, `补齐 ${res.fixedSkills} / 失败 ${res.failedSkills}`, 'state-danger');
+        const sum = $('missingSummary');
+        if (sum && res.error) sum.textContent = res.error;
+        setTimeout(() => {
+          orcaApi.plugin.request('updates.check').then(renderUpdates).catch(() => {});
+        }, 1200);
+      } else {
+        flashButton(btn, res && res.failedSkills ? `补齐失败 (${res.failedSkills})` : '补齐失败', 'state-danger');
+        const sum = $('missingSummary');
+        if (sum && res && res.error) sum.textContent = res.error;
+      }
+    } catch (err) {
+      flashButton(btn, '补齐出错', 'state-danger');
+      const sum = $('missingSummary');
+      if (sum) sum.textContent = `补齐出错：${err && err.message ? err.message : String(err)}`;
+    } finally {
+      btn.classList.remove('loading');
+      btn.disabled = false;
+    }
+  });
+
+  function renderStore(upd) {
+    const listEl = $('storeList');
+    if (!listEl) return;
+    state.updates = upd;
+    const catalog = (upd && Array.isArray(upd.skillsCatalog)) ? upd.skillsCatalog : [];
+    const targets = (upd && Array.isArray(upd.syncedAgentNames)) ? upd.syncedAgentNames : [];
+    const newAgents = (upd && Array.isArray(upd.newAgentsDetected)) ? upd.newAgentsDetected : [];
+    const fullMask = (1 << targets.length) - 1;
+    const isMissing = (x) => x.status !== 'not_installed' && typeof x.covMask === 'number' && x.covMask !== fullMask;
+    const missingCnt = catalog.filter(isMissing).length;
+    const updateCnt = catalog.filter((x) => x.status === 'update_available').length;
+
+    // Tab 2 首次提醒角标（点进 Skill 管家后即消除，不再挤占空间）
+    const missingItems = catalog.filter(isMissing);
+    const missingTargets = [...new Set(missingItems.flatMap((x) => {
+      const m = typeof x.covMask === 'number' ? x.covMask : 0;
+      return targets.filter((t, i) => (m & (1 << i)) === 0);
+    }))];
+    const missingTip = missingCnt
+      ? `${missingCnt} 项待补齐（缺于 ${missingTargets.join('、') || '部分目标'}）：${missingItems.map((x) => x.slug).join('、')}`
+      : '';
+    const badge = $('skillsBadge');
+    if (badge) {
+      badge.title = '';
+      if (state.seenSkillsTab || state.activeTab === 'skills') {
+        badge.hidden = true;
+      } else if (newAgents.length > 0) {
+        badge.textContent = '新端';
+        badge.title = `检测到新安装的 Agent：${newAgents.join('、')}`;
+        badge.hidden = false;
+      } else if (updateCnt > 0) {
+        badge.textContent = `更新 ${updateCnt}`;
+        badge.title = `${updateCnt} 项有新版本待更新`;
+        badge.hidden = false;
+      } else if (missingCnt > 0) {
+        // 旧文案只有一个「缺 9」，看不出缺什么、缺在哪，容易被当成索引损坏
+        badge.textContent = `${missingCnt} 项待补齐`;
+        badge.title = missingTip;
+        badge.hidden = false;
+      } else {
+        badge.hidden = true;
+      }
+    }
+
+    // 雷达卡片（支持点击屏蔽残留目录）
+    const allNames = (upd && Array.isArray(upd.allDetectedNames) && upd.allDetectedNames.length)
+      ? upd.allDetectedNames
+      : targets;
+    const disabled = (upd && Array.isArray(upd.disabledTargets)) ? upd.disabledTargets : [];
+    $('radarTitle').textContent = `已适配本机 Agent（${targets.length}/${allNames.length} 端 · 点击可开关）`;
+    $('radarPills').innerHTML = allNames
+      .map((t) => {
+        const isOff = disabled.includes(t);
+        return `<button type="button" class="radar-pill${isOff ? ' off' : ''}" data-toggle-target="${esc(t)}" title="${isOff ? '点击重新启用该目录同步' : '若未安装该软件（仅卸载残留目录），点击可屏蔽'}">${isOff ? '× ' : '✓ '}${esc(t)}</button>`;
+      })
+      .join('');
+
+    const notice = $('newAgentNotice');
+    if (newAgents.length > 0) {
+      notice.textContent = `检测到新安装的 Agent：${newAgents.join('、')}，建议点击下方一键补齐全部 Skill。`;
+      notice.hidden = false;
+    } else {
+      notice.hidden = true;
+    }
+
+    const syncRow = $('syncAllRow');
+    if (missingCnt > 0) {
+      $('missingSummary').textContent = `发现 ${missingCnt} 个 Skill 存在 Agent 目录遗漏`;
+      syncRow.hidden = false;
+    } else {
+      syncRow.hidden = true;
+    }
+
+    const pruneRow = $('pruneRow');
+    if (disabled.length > 0) {
+      $('pruneSummary').textContent = `已屏蔽 ${disabled.join('、')}，可一键剔除这些目录内的冗余副本`;
+      pruneRow.hidden = false;
+    } else {
+      pruneRow.hidden = true;
+    }
+
+    const staleCnt = catalog.filter((x) => !x.protected && typeof x.daysAgo === 'number' && x.daysAgo >= 14).length;
+    const userCnt = catalog.filter((x) => x.originTag === 'user').length;
+    const builtinCnt = catalog.filter((x) => x.protected).length;
+    const githubCnt = catalog.filter((x) => x.sourceType === 'github').length;
+    $('sfAll').textContent = String(catalog.length);
+    $('sfUser').textContent = String(userCnt);
+    $('sfBuiltin').textContent = String(builtinCnt);
+    $('sfMissing').textContent = String(missingCnt);
+    $('sfStale').textContent = String(staleCnt);
+    if ($('cntGithub')) $('cntGithub').textContent = String(githubCnt);
+    if ($('sfUpd')) $('sfUpd').textContent = String(catalog.filter((x) => x.status === 'update_available').length);
+    // 「GitHub 索引」= 网站收录、指向 GitHub 仓库的条目（网站已不含 ZIP，只有引用）
+    $('sfComm').textContent = String(catalog.filter((x) => x.originTag === 'community' || x.source === 'community').length);
+
+    const kw = state.skillQuery.trim().toLowerCase();
+    const filtered = catalog.filter((it) => {
+      if (state.skillFilter === 'updatable' && it.status !== 'update_available') return false;
+      if (state.skillFilter === 'user' && it.originTag !== 'user') return false;
+      if (state.skillFilter === 'builtin' && !it.protected) return false;
+      if (state.skillFilter === 'missing' && !isMissing(it)) return false;
+      if (state.skillFilter === 'stale' && (it.protected || typeof it.daysAgo !== 'number' || it.daysAgo < 14)) return false;
+      if (state.skillFilter === 'github' && it.sourceType !== 'github') return false;
+      if (state.skillFilter === 'community' && !(it.originTag === 'community' || it.source === 'community')) return false;
+      if (!kw) return true;
+      return `${it.slug} ${it.title} ${it.desc || ''}`.toLowerCase().includes(kw);
+    });
+    if (state.skillFilter === 'stale') {
+      filtered.sort((a, b) => (b.daysAgo || 0) - (a.daysAgo || 0));
+    } else {
+      filtered.sort((a, b) => {
+        const ua = a.status === 'update_available' ? 0 : 1;
+        const ub = b.status === 'update_available' ? 0 : 1;
+        if (ua !== ub) return ua - ub;
+        return String(a.slug || '').localeCompare(String(b.slug || ''), 'en');
+      });
+    }
+
+    if (!filtered.length) {
+      listEl.innerHTML = '<div class="store-empty">当前筛选条件下没有 Skill。</div>';
+      return;
+    }
+
+    function fmtDaysAgo(d) {
+      if (typeof d !== 'number' || d < 0) return '';
+      if (d === 0) return '<span class="used-tag">今天用过</span>';
+      if (d === 1) return '<span class="used-tag">昨天用过</span>';
+      if (d >= 14) return `<span class="used-tag stale">${d} 天未用</span>`;
+      return `<span class="used-tag">${d} 天前用过</span>`;
+    }
+
+    function renderOriginBadge(it) {
+      if (it.originTag === 'orca-builtin') return '<span class="src-tag orca-b" title="Orca 官方内置 Skill，不可删除">Orca 内置</span>';
+      if (it.originTag === 'codex-builtin') return '<span class="src-tag codex-b" title="Codex CLI 官方内置 Skill（只读，不可删除）">Codex 内置</span>';
+      if (it.originTag === 'antigravity-builtin') return '<span class="src-tag agy-b" title="Antigravity 官方内置 Skill（只读，不可删除）">Antigravity 内置</span>';
+      if (it.originTag === 'plugin-core') return '<span class="src-tag builtin" title="本插件配套核心 Skill，不建议删除">插件配套</span>';
+      if (it.originTag === 'app-builtin') return '<span class="src-tag builtin" title="软件内置核心 Skill，不建议删除">软件内置</span>';
+      if (it.originTag === 'community') {
+        const repo = it.githubRepo ? ` · ${it.githubRepo}` : '';
+        return `<span class="src-tag github" title="来自网站 Skill 索引的 GitHub 引用${esc(repo)}">GitHub 索引</span>`;
+      }
+      if (it.sourceType === 'github') return `<span class="src-tag github" title="GitHub 来源：${esc(it.githubRepo || '')}${it.isGitRepo ? ' (git 仓库)' : ''}">GitHub</span>`;
+      return '<span class="src-tag user" title="你自行从 GitHub 或外部安装的 Skill，可放心卸载">自装</span>';
+    }
+
+    listEl.innerHTML = filtered
+      .map((it) => {
+        const srcBadge = renderOriginBadge(it);
+
+        const presentIn = [];
+        const missingIn = [];
+        if (it.status !== 'not_installed') {
+          targets.forEach((n, idx) => {
+            if ((it.covMask & (1 << idx)) !== 0) presentIn.push(n);
+            else missingIn.push(n);
+          });
+        }
+        const tipHtml =
+          `<span class="sync-tip-bubble" role="tooltip">` +
+            `<span class="sync-tip-line"><span class="sync-tip-ok">已同步（${presentIn.length}）：</span>${esc(presentIn.join('、') || '无')}</span>` +
+            `<span class="sync-tip-line"><span class="sync-tip-miss">待补齐（${missingIn.length}）：</span>${esc(missingIn.join('、') || '无')}</span>` +
+          `</span>`;
+
+        const useBtn = `<button type="button" class="btn btn-sm btn-outline" data-orig-label="使用" data-store-act="use" data-slug="${esc(it.slug)}" title="复制调用提示词，粘贴到对话即可启用该 Skill"><span class="btn-label">使用</span></button>`;
+        const delBtn = it.protected
+          ? ''
+          : `<button type="button" class="btn btn-sm btn-ghost" data-orig-label="卸载" data-store-act="remove" data-slug="${esc(it.slug)}"><span class="btn-label">卸载</span></button>`;
+
+        const ghAttrs =
+          ` data-source-type="${esc(it.sourceType || it.source || 'community')}"` +
+          (it.githubRepo ? ` data-github-repo="${esc(it.githubRepo)}"` : '') +
+          (it.remoteSha ? ` data-remote-sha="${esc(it.remoteSha)}"` : '');
+
+        let opsHtml = '';
+        if (it.status === 'not_installed') {
+          opsHtml = `<button type="button" class="btn btn-sm btn-primary" data-orig-label="一键安装" data-store-act="install" data-slug="${esc(it.slug)}" data-ver="${esc(it.remoteVersion)}" data-url="${esc(it.zipUrl)}"${ghAttrs}><span class="btn-label">一键安装</span></button>`;
+        } else if (it.status === 'update_available') {
+          opsHtml =
+            useBtn +
+            `<button type="button" class="btn btn-sm btn-primary" data-orig-label="更新到本地" data-store-act="update" data-slug="${esc(it.slug)}" data-ver="${esc(it.remoteVersion)}" data-url="${esc(it.zipUrl)}"${ghAttrs}><span class="btn-label">更新到本地</span></button>` +
+            delBtn;
+        } else if (it.status === 'missing_targets') {
+          opsHtml =
+            useBtn +
+            `<span class="sync-tip-wrap">` +
+              `<button type="button" class="btn btn-sm btn-primary" data-orig-label="补齐 (${presentIn.length}/${targets.length})" data-store-act="sync" data-slug="${esc(it.slug)}"><span class="btn-label">补齐 (${presentIn.length}/${targets.length})</span></button>` +
+              tipHtml +
+            `</span>` +
+            delBtn;
+        } else if (it.originTag === 'codex-builtin' || it.originTag === 'antigravity-builtin') {
+          opsHtml = useBtn + `<span class="store-done">内置只读</span>`;
+        } else {
+          opsHtml = useBtn + `<span class="store-done">已全端同步 ✓</span>` + delBtn;
+        }
+
+        const showSubSlug = it.title !== it.slug && !/^\d+$/.test(it.slug);
+        let verPartHtml = '';
+        if (it.source === 'community' && it.githubRepo) {
+          // 网站条目现在只给 GitHub 引用：优先显示可点击仓库（带 SHA 对比），没有版本号可显示
+          const shaText = it.status === 'update_available' && it.localVersion && it.remoteVersion
+            ? ` (${it.localVersion} → ${it.remoteVersion})`
+            : '';
+          verPartHtml = `<a class="gh-repo-link" href="https://github.com/${esc(it.githubRepo)}" target="_blank" rel="noopener noreferrer" title="在 GitHub 打开 ${esc(it.githubRepo)}">${esc(it.githubRepo)} ↗</a>${esc(shaText)}`;
+        } else if (it.source === 'community') {
+          const verStr = it.status === 'update_available' && it.localVersion && it.remoteVersion
+            ? `${it.localVersion} → ${it.remoteVersion}`
+            : (it.remoteVersion || it.localVersion);
+          if (verStr) verPartHtml = esc(verStr);
+        } else if (it.sourceType === 'github' && it.githubRepo) {
+          const shaText = it.status === 'update_available' && it.localSha && it.remoteSha
+            ? ` (${it.localSha} → ${it.remoteSha})`
+            : it.localSha
+              ? ` (${it.localSha})`
+              : '';
+          verPartHtml = `<a class="gh-repo-link" href="https://github.com/${esc(it.githubRepo)}" target="_blank" rel="noopener noreferrer" title="在 GitHub 打开 ${esc(it.githubRepo)}" style="color:inherit;text-decoration:underline;text-underline-offset:2px;">${esc(it.githubRepo)} ↗</a>${esc(shaText)}`;
+        }
+        const usedHtml = it.status !== 'not_installed' ? fmtDaysAgo(it.daysAgo) : '';
+        const metaParts = [];
+        if (showSubSlug) metaParts.push(esc(it.slug));
+        if (verPartHtml) metaParts.push(verPartHtml);
+        if (usedHtml) metaParts.push(usedHtml);
+        const metaHtml = metaParts.length ? `<span class="store-meta">${metaParts.join(' · ')}</span>` : '';
+
+        const needTip = it.desc && it.desc.length > 38;
+        const descHtml = it.desc
+          ? `<div class="desc-wrap"><p class="store-desc">${esc(it.desc)}</p>${needTip ? `<span class="desc-full-bubble" role="tooltip">${esc(it.desc)}</span>` : ''}</div>`
+          : '';
+
+        return (
+          `<article class="store-card lg-glass">` +
+            `<div class="store-top">` +
+              `<div class="store-info">` +
+                `<div class="store-title-row"><span class="store-name">${esc(it.title)}</span>${srcBadge}</div>` +
+                metaHtml +
+              `</div>` +
+              `<div class="store-ops">${opsHtml}</div>` +
+            `</div>` +
+            descHtml +
+          `</article>`
+        );
+      })
+      .join('');
+  }
+
+  function renderUpdates(upd) {
+    state.lastUpd = upd;
+    if (upd && upd.localVersion && $('verLabel')) {
+      // 版本号放在页脚「检查更新」旁，只显示版本号本身，标签放到 title 里
+      $('verLabel').textContent = `v${upd.localVersion}`;
+      $('verLabel').title = `当前插件版本 ${upd.localVersion}`;
+    }
+    renderStore(upd);
+    syncCheckBtnState(upd);
+    const bar = $('updateBar');
+    if (bar) { bar.hidden = true; bar.innerHTML = ''; }
+    return;
+    const list = [];
+    if (upd && upd.pluginUpdate && upd.pluginUpdate.hasUpdate) list.push(upd.pluginUpdate);
+    if (upd && Array.isArray(upd.skillUpdates)) {
+      for (const s of upd.skillUpdates) if (s.hasUpdate) list.push(s);
+    }
+    if (!list.length) {
+      bar.hidden = true;
+      bar.innerHTML = '';
+      return;
+    }
+    bar.hidden = false;
+    bar.innerHTML = list
+      .map((u) => {
+        const tag = u.kind === 'plugin' ? '插件更新' : (u.sourceType === 'github' ? 'GitHub Skill 更新' : 'Skill 更新');
+        const btnText = '现在更新';
+        return (
+          `<div class="upd-row">` +
+            `<div class="upd-info">` +
+              `<span class="upd-title">${tag} · ${esc(u.title)}</span>` +
+              `<span class="upd-ver">${esc(u.localVersion)} → ${esc(u.remoteVersion)}</span>` +
+            `</div>` +
+            `<button type="button" class="btn btn-sm btn-primary" data-orig-label="${btnText}" data-upd-kind="${esc(u.kind)}" data-upd-slug="${esc(u.slug)}" data-upd-ver="${esc(u.remoteVersion)}" data-upd-url="${esc(u.zipUrl)}" data-source-type="${esc(u.sourceType || 'community')}" data-github-repo="${esc(u.githubRepo || '')}" data-remote-sha="${esc(u.remoteSha || '')}"><span class="btn-label">${btnText}</span></button>` +
+          `</div>`
+        );
+      })
+      .join('');
+  }
+
+  $('storeList').addEventListener('click', async (e) => {
+    const ghLink = e.target.closest('a.gh-repo-link');
+    if (ghLink) {
+      e.preventDefault();
+      const url = ghLink.getAttribute('href') || '';
+      if (url) orcaApi.plugin.request('shell.openUrl', { url }).catch(() => {});
+      return;
+    }
+    const btn = e.target.closest('button[data-store-act]');
+    if (!btn) return;
+    const act = btn.getAttribute('data-store-act');
+    const slug = btn.getAttribute('data-slug');
+    if (act === 'use' && slug) {
+      const promptText = `请先读取并严格遵循 $${slug} 技能规范，帮我处理以下任务：`;
+      try {
+        await navigator.clipboard.writeText(promptText);
+        flashButton(btn, '已复制 ✓', 'state-ok');
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = promptText;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        flashButton(btn, '已复制 ✓', 'state-ok');
+      }
+      return;
+    }
+    if (act === 'remove') {
+      if (btn.dataset.confirmDel !== '1') {
+        btn.dataset.confirmDel = '1';
+        flashButton(btn, '再点确认卸载', 'state-danger');
+        setTimeout(() => { delete btn.dataset.confirmDel; }, 2200);
+        return;
+      }
+      delete btn.dataset.confirmDel;
+    }
+    btn.disabled = true;
+    const lbl = btn.querySelector('.btn-label');
+    if (lbl) lbl.textContent = act === 'remove' ? '卸载中…' : act === 'sync' ? '补齐中…' : act === 'update' ? '更新中…' : '安装中…';
+    try {
+      if (act === 'remove') {
+        const res = await orcaApi.plugin.request('updates.removeSkill', { slug });
+        if (res && res.ok) {
+          const upd = await orcaApi.plugin.request('updates.check').catch(() => null);
+          if (upd) renderUpdates(upd);
+        } else {
+          flashButton(btn, '卸载失败', 'state-danger');
+        }
+      } else if (act === 'sync') {
+        const res = await orcaApi.plugin.request('updates.syncSkill', { slug });
+        if (res && res.ok) {
+          flashButton(btn, '已补齐 ✓', 'state-ok');
+          setTimeout(() => {
+            orcaApi.plugin.request('updates.check').then(renderUpdates).catch(() => {});
+          }, 800);
+        } else {
+          flashButton(btn, '补齐失败', 'state-danger');
+        }
+      } else {
+        const version = btn.getAttribute('data-ver') || '';
+        const zipUrl = btn.getAttribute('data-url') || '';
+        const sourceType = btn.getAttribute('data-source-type') || 'community';
+        const githubRepo = btn.getAttribute('data-github-repo') || '';
+        const remoteSha = btn.getAttribute('data-remote-sha') || '';
+        const res = await orcaApi.plugin.request('updates.applySkill', {
+          slug,
+          version,
+          zipUrl,
+          sourceType: sourceType === 'github' ? 'github' : 'community',
+          githubRepo: githubRepo || undefined,
+          remoteSha: remoteSha || undefined
+        });
+        if (res && res.ok) {
+          flashButton(btn, act === 'update' ? '已更新 ✓' : '已装好 ✓', 'state-ok');
+          setTimeout(() => {
+            orcaApi.plugin.request('updates.check').then(renderUpdates).catch(() => {});
+          }, 900);
+        } else {
+          flashButton(btn, act === 'update' ? '更新失败' : '安装失败', 'state-danger');
+        }
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  $('updateBar').addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-upd-kind]');
+    if (!btn) return;
+    const kind = btn.getAttribute('data-upd-kind');
+    const slug = btn.getAttribute('data-upd-slug');
+    const version = btn.getAttribute('data-upd-ver');
+    const zipUrl = btn.getAttribute('data-upd-url');
+    btn.disabled = true;
+    btn.classList.add('loading');
+    const lbl = btn.querySelector('.btn-label');
+    if (lbl) lbl.textContent = '更新中…';
+    try {
+      if (kind === 'skill') {
+        const sourceType = btn.getAttribute('data-source-type') || 'community';
+        const githubRepo = btn.getAttribute('data-github-repo') || '';
+        const remoteSha = btn.getAttribute('data-remote-sha') || '';
+        const res = await orcaApi.plugin.request('updates.applySkill', {
+          slug,
+          version,
+          zipUrl,
+          sourceType: sourceType === 'github' ? 'github' : 'community',
+          githubRepo: githubRepo || undefined,
+          remoteSha: remoteSha || undefined
+        });
+        if (res && res.ok) {
+          flashButton(btn, '已自动更新 ✓', 'state-ok');
+          setTimeout(() => {
+            orcaApi.plugin.request('updates.check').then(renderUpdates).catch(() => {});
+          }, 1600);
+        } else {
+          flashButton(btn, '更新失败', 'state-danger');
+        }
+      } else {
+        const res = await orcaApi.plugin.request('updates.applyPlugin', { slug, version, zipUrl });
+        if (res && res.ok) {
+          if (res.installed) {
+            try { localStorage.setItem('yeye_just_updated', '1'); } catch {}
+            if (lbl) lbl.textContent = '更新成功，正在重载…';
+            btn.classList.add('state-ok');
+            setTimeout(() => { location.reload(); }, 1000);
+            return;
+          }
+          flashButton(btn, '新权限需授权(已复制命令)', 'state-danger');
+        } else {
+          flashButton(btn, '更新失败', 'state-danger');
+        }
+      }
+    } finally {
+      btn.classList.remove('loading');
+      btn.disabled = false;
+    }
+  });
+
+
+  async function requestWithRetry(name, input, tries = 3) {
+    let lastErr;
+    for (let i = 0; i < tries; i++) {
+      try {
+        return await orcaApi.plugin.request(name, input);
+      } catch (err) {
+        lastErr = err;
+        await new Promise((r) => setTimeout(r, 350));
+      }
+    }
+    throw lastErr;
+  }
+
+  const CACHE_CFG_KEY = 'yeye-router:cfg-cache';
+  const CACHE_ENV_KEY = 'yeye-router:env-cache';
+
+  function readCache(key) {
+    try { const s = localStorage.getItem(key); return s ? JSON.parse(s) : null; } catch { return null; }
+  }
+  function writeCache(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch { /* ignore */ }
+  }
+
+  async function init() {
+    if (orcaApi && orcaApi.plugin) {
+      orcaApi.plugin.on('routing.changed', (cfg) => {
+        writeCache(CACHE_CFG_KEY, cfg);
+        if (!isAutoSaving) applyConfig(cfg);
+      });
+
+      // 1. 0ms 秒开：先用上次本地缓存立刻渲染 4 张角色卡，绝不空白等待
+      const cachedEnv = readCache(CACHE_ENV_KEY);
+      if (cachedEnv && typeof cachedEnv === 'object') state.env = cachedEnv;
+      const cachedCfg = readCache(CACHE_CFG_KEY);
+      if (cachedCfg && Array.isArray(cachedCfg.roles) && cachedCfg.roles.length) {
+        applyConfig(cachedCfg);
+      }
+
+      // 2. 毫秒级拉取真实配置（只读本地存储，不等慢速 CLI 探测）
+      const cfgPromise = requestWithRetry('routing.get')
+        .then((cfg) => {
+          if (cfg && Array.isArray(cfg.roles)) {
+            writeCache(CACHE_CFG_KEY, cfg);
+            if (!state.dirty) applyConfig(cfg);
+          }
+        })
+        .catch(() => {
+          if (!state.roles.length) {
+            applyConfig({ roles: buildAdaptivePresets()[0].roles, presetId: 'balanced', updatedAt: '' });
+          }
+        });
+
+      // 3. 后台异步探测本机 Agent / 模型，探测完静默刷新下拉列表
+      const envPromise = requestWithRetry('env.detect')
+        .then((env) => {
+          if (env && typeof env === 'object') {
+            state.env = env;
+            writeCache(CACHE_ENV_KEY, env);
+            if (state.roles.length) renderRoles();
+          }
+        })
+        .catch(() => {});
+
+      await cfgPromise;
+      void envPromise;
+      void loadLocalSkillPreviews();
+
+      // 4. 后台检查云端更新与 Skill 状态，不阻塞首屏
+      requestWithRetry('updates.check')
+        .then((upd) => renderUpdates(upd))
+        .catch((err) => {
+          const listEl = $('storeList');
+          if (listEl) listEl.innerHTML = `<div class="store-empty">初始扫描失败：${esc(err && err.message ? err.message : String(err))}</div>`;
+        });
+
+      setInterval(() => {
+        orcaApi.plugin.request('updates.check').then(renderUpdates).catch(() => {});
+      }, 12 * 60 * 60 * 1000);
+    }
+  }
+
+  void init();
+})();
+
+/* 插件真实装了新版本并重载后，保留「更新成功 ✓」过渡提示（只有装过才走这里） */
+try {
+  if (localStorage.getItem('yeye_just_updated') === '1') {
+    localStorage.removeItem('yeye_just_updated');
+    const b = document.getElementById('checkUpdBtn');
+    if (b) {
+      b.classList.add('state-ok');
+      const l = b.querySelector('.btn-label');
+      if (l) l.textContent = '更新成功 ✓';
+      setTimeout(() => {
+        b.classList.remove('state-ok');
+        if (l) l.textContent = b.dataset.origLabel || '检查更新';
+      }, 3500);
+    }
+  }
+} catch {}
+
+/* 2026-12-06：支持直接拖入 SKILL.md / .zip 到导入框一键全端安装 */
+(function () {
+  const row = document.getElementById('ghImportRow');
+  const btn = document.getElementById('ghImportBtn');
+  if (!row || !btn) return;
+  row.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    row.style.outline = '2px dashed #3b82f6';
+    row.style.outlineOffset = '2px';
+  });
+  row.addEventListener('dragleave', () => { row.style.outline = ''; });
+  row.addEventListener('drop', async (e) => {
+    e.preventDefault();
+    row.style.outline = '';
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (!f) return;
+    const lower = f.name.toLowerCase();
+    if (!lower.endsWith('.md') && !lower.endsWith('.zip')) {
+      btn.classList.add('state-danger');
+      const l = btn.querySelector('.btn-label');
+      if (l) l.textContent = '仅支持.md/.zip';
+      setTimeout(() => { btn.classList.remove('state-danger'); if (l) l.textContent = btn.dataset.origLabel || '导入'; }, 2200);
+      return;
+    }
+    btn.disabled = true;
+    const l = btn.querySelector('.btn-label');
+    if (l) l.textContent = '导入中…';
+    try {
+      let payload;
+      if (lower.endsWith('.md')) {
+        payload = { fileName: f.name, text: await f.text() };
+      } else {
+        const buf = new Uint8Array(await f.arrayBuffer());
+        let bin = '';
+        for (let i = 0; i < buf.length; i++) bin += String.fromCharCode(buf[i]);
+        payload = { fileName: f.name, contentBase64: btoa(bin) };
+      }
+      const res = await window.orcaApi.plugin.request('updates.importFile', payload);
+      if (res && res.ok) {
+        btn.classList.add('state-ok');
+        if (l) l.textContent = `已导入 ${(res.imported || []).length} 项 ✓`;
+        const upd = await window.orcaApi.plugin.request('updates.check').catch(() => null);
+        if (upd && typeof renderUpdates === 'function') renderUpdates(upd);
+      } else {
+        btn.classList.add('state-danger');
+        if (l) l.textContent = (res && res.error) ? String(res.error).slice(0, 12) : '导入失败';
+      }
+    } catch {
+      btn.classList.add('state-danger');
+      if (l) l.textContent = '导入失败';
+    } finally {
+      btn.disabled = false;
+      setTimeout(() => {
+        btn.classList.remove('state-ok', 'state-danger');
+        if (l) l.textContent = btn.dataset.origLabel || '导入';
+      }, 2400);
+    }
+  });
+
+  // ========== 规则库模块（纯本地自定义，不内置任何私人规则） ==========
+  const RULES_STORAGE_KEY = 'yeye_rules_v1';
+  let ruleFilter = 'all';
+  let editingRuleId = null;
+  let rulesCache = null;
+
+  function loadRules() {
+    if (Array.isArray(rulesCache)) return rulesCache;
+    try {
+      const raw = localStorage.getItem(RULES_STORAGE_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      rulesCache = Array.isArray(arr) ? arr : [];
+      return rulesCache;
+    } catch {
+      rulesCache = [];
+      return rulesCache;
+    }
+  }
+
+  function saveRules(rules) {
+    rulesCache = Array.isArray(rules) ? rules : [];
+    try {
+      localStorage.setItem(RULES_STORAGE_KEY, JSON.stringify(rulesCache));
+    } catch { /* ignore */ }
+    try {
+      orcaApi.plugin.request('rules.save', { rules: rulesCache }).catch(() => {});
+    } catch { /* ignore */ }
+  }
+
+  async function hydrateRulesFromWorker() {
+    try {
+      const res = await orcaApi.plugin.request('rules.load', {});
+      if (res && res.ok && Array.isArray(res.rules) && res.rules.length > 0) {
+        rulesCache = res.rules;
+        try { localStorage.setItem(RULES_STORAGE_KEY, JSON.stringify(rulesCache)); } catch {}
+        renderRules();
+      }
+    } catch { /* ignore */ }
+  }
+
+  function getMountedRulesText() {
+    const rules = loadRules().filter((r) => r && r.enabled && r.content && r.content.trim());
+    if (!rules.length) return '';
+    const ordered = [
+      ...rules.filter((r) => r.scope === 'global'),
+      ...rules.filter((r) => r.scope !== 'global')
+    ];
+    return ordered.map((r) => {
+      const tag = r.scope === 'global' ? '总规则' : '项目规则';
+      const loc = r.folder ? `（${r.folder}）` : '';
+      return `【${tag}：${r.name || '未命名规则'}${loc}】\n${r.content.trim()}`;
+    }).join('\n\n');
+  }
+
+  function escapeRuleHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, (c) => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+    ));
+  }
+
+  function renderRules() {
+    const listEl = $('ruleList');
+    const emptyEl = $('ruleEmptyTip');
+    if (!listEl || !emptyEl) return;
+    const allRules = loadRules();
+    const filtered = ruleFilter === 'all' ? allRules : allRules.filter((r) => r.scope === ruleFilter);
+    emptyEl.hidden = filtered.length > 0;
+    listEl.innerHTML = '';
+
+    filtered.forEach((rule) => {
+      const card = document.createElement('div');
+      card.className = 'kickoff-item';
+      const scopeLabel = rule.scope === 'global' ? '总规则' : '项目规则';
+      const scopeCls = rule.scope === 'global' ? 'scope-global' : 'scope-project';
+      const folderHtml = rule.folder ? `<span class="rule-folder-tag">📁 ${escapeRuleHtml(rule.folder)}</span>` : '';
+      const preview = String(rule.content || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      card.innerHTML = `
+        <div class="kickoff-main">
+          <div class="kickoff-title-row">
+            <span class="rule-scope-badge ${scopeCls}">${scopeLabel}</span>
+            <span class="kickoff-name">${escapeRuleHtml(rule.name || '未命名规则')}</span>
+          </div>
+          ${folderHtml ? `<div class="rule-meta-line">${folderHtml}</div>` : ''}
+          <div class="rule-meta-line">${escapeRuleHtml(preview || '（空内容）')} · ${(rule.content || '').length} 字</div>
+        </div>
+        <div class="kickoff-actions">
+          <button type="button" class="btn btn-xs btn-ghost" data-rule-act="copy" data-rule-id="${escapeRuleHtml(rule.id)}">复制</button>
+          <button type="button" class="btn btn-xs btn-ghost" data-rule-act="edit" data-rule-id="${escapeRuleHtml(rule.id)}">编辑</button>
+          <button type="button" class="btn btn-xs btn-ghost" data-rule-act="del" data-rule-id="${escapeRuleHtml(rule.id)}">删除</button>
+          <label class="switch" title="开启后随「开局通用提示词」一并复制">
+            <input type="checkbox" data-rule-act="toggle" data-rule-id="${escapeRuleHtml(rule.id)}" ${rule.enabled ? 'checked' : ''}>
+            <span class="slider"></span>
+          </label>
+        </div>
+      `;
+      listEl.appendChild(card);
+    });
+  }
+
+  function openRuleModal(rule) {
+    const bd = $('ruleModalBackdrop');
+    if (!bd) return;
+    editingRuleId = rule ? rule.id : null;
+    $('ruleModalTitle').textContent = rule ? '编辑规则' : '新建规则';
+    $('ruleNameInput').value = rule ? (rule.name || '') : '';
+    $('ruleScopeSelect').value = rule ? (rule.scope || 'project') : 'project';
+    if ($('ruleFolderInput')) $('ruleFolderInput').value = rule ? (rule.folder || '') : '';
+    $('ruleContentInput').value = rule ? (rule.content || '') : '';
+    bd.hidden = false;
+    $('ruleNameInput').focus();
+  }
+
+  function closeRuleModal() {
+    const bd = $('ruleModalBackdrop');
+    if (bd) bd.hidden = true;
+    editingRuleId = null;
+  }
+
+  async function importRuleFiles(fileList) {
+    const files = Array.from(fileList || []).filter((f) => /\.(md|markdown|txt)$/i.test(f.name || ''));
+    if (!files.length) return;
+    const rules = loadRules();
+    for (const file of files) {
+      const content = await file.text();
+      const baseName = file.name.replace(/\.(md|markdown|txt)$/i, '');
+      const existing = rules.find((r) => r && r.name === baseName);
+      if (existing) {
+        existing.content = content;
+        existing.updatedAt = Date.now();
+      } else {
+        const isGlobal = /总规则|多Agent协作/i.test(baseName);
+        rules.unshift({
+          id: `rule_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          name: baseName,
+          scope: isGlobal ? 'global' : 'project',
+          folder: '',
+          content,
+          enabled: true,
+          updatedAt: Date.now()
+        });
+      }
+    }
+    saveRules(rules);
+    renderRules();
+  }
+
+  if ($('addRuleBtn')) {
+    $('addRuleBtn').addEventListener('click', () => openRuleModal(null));
+  }
+  if ($('importRuleBtn') && $('ruleFileInput')) {
+    $('importRuleBtn').addEventListener('click', () => $('ruleFileInput').click());
+    $('ruleFileInput').addEventListener('change', async (e) => {
+      await importRuleFiles(e.target.files);
+      e.target.value = '';
+    });
+  }
+  if ($('ruleDropZone')) {
+    const dz = $('ruleDropZone');
+    dz.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dz.classList.add('is-dragover');
+    });
+    dz.addEventListener('dragleave', () => dz.classList.remove('is-dragover'));
+    dz.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      dz.classList.remove('is-dragover');
+      await importRuleFiles(e.dataTransfer && e.dataTransfer.files);
+    });
+  }
+  document.querySelectorAll('.rule-filter-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ruleFilter = btn.getAttribute('data-rule-filter') || 'all';
+      document.querySelectorAll('.rule-filter-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderRules();
+    });
+  });
+  if ($('ruleList')) {
+    $('ruleList').addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-rule-act]');
+      if (!btn) return;
+      const act = btn.getAttribute('data-rule-act');
+      const id = btn.getAttribute('data-rule-id');
+      const rules = loadRules();
+      const idx = rules.findIndex((r) => r.id === id);
+      if (idx < 0) return;
+      if (act === 'copy') {
+        const res = await orcaApi.plugin.request('clipboard.copy', { text: rules[idx].content || '' });
+        const ok = !!(res && res.ok);
+        flashButton(btn, ok ? '已复制' : '失败', ok ? 'state-ok' : 'state-danger');
+      } else if (act === 'edit') {
+        openRuleModal(rules[idx]);
+      } else if (act === 'del') {
+        rules.splice(idx, 1);
+        saveRules(rules);
+        renderRules();
+      }
+    });
+    $('ruleList').addEventListener('change', (e) => {
+      const inp = e.target.closest('input[data-rule-act="toggle"]');
+      if (!inp) return;
+      const id = inp.getAttribute('data-rule-id');
+      const rules = loadRules();
+      const target = rules.find((r) => r.id === id);
+      if (target) {
+        target.enabled = !!inp.checked;
+        saveRules(rules);
+      }
+    });
+  }
+  if ($('ruleModalClose')) $('ruleModalClose').addEventListener('click', closeRuleModal);
+  if ($('ruleModalCancel')) $('ruleModalCancel').addEventListener('click', closeRuleModal);
+  if ($('ruleModalSave')) {
+    $('ruleModalSave').addEventListener('click', () => {
+      const name = ($('ruleNameInput').value || '').trim() || '未命名规则';
+      const scope = $('ruleScopeSelect').value === 'global' ? 'global' : 'project';
+      const folder = $('ruleFolderInput') ? ($('ruleFolderInput').value || '').trim() : '';
+      const content = $('ruleContentInput').value || '';
+      const rules = loadRules();
+      if (editingRuleId) {
+        const target = rules.find((r) => r.id === editingRuleId);
+        if (target) {
+          target.name = name;
+          target.scope = scope;
+          target.folder = folder;
+          target.content = content;
+          target.updatedAt = Date.now();
+        }
+      } else {
+        rules.unshift({
+          id: `rule_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          name,
+          scope,
+          folder,
+          content,
+          enabled: true,
+          updatedAt: Date.now()
+        });
+      }
+      saveRules(rules);
+      closeRuleModal();
+      renderRules();
+    });
+  }
+  renderRules();
+  hydrateRulesFromWorker();
+})();

@@ -1001,13 +1001,15 @@
     $('copyStarterPromptBtn').addEventListener('click', async () => {
       const btn = $('copyStarterPromptBtn');
       const tpl = CUSTOM_MODE_TEMPLATES.starter;
-      const text = composePrompt({
+      let text = composePrompt({
         mode: 'single',
         roles: state.roles,
         kickoffModes: [{ id: 'builtin_starter', kind: 'custom', title: tpl.title, enabled: true, promptText: tpl.prompt }],
         skillMap: state.localSkillMap
       });
       if (!text) return;
+      const mountedRules = getMountedRulesText();
+      if (mountedRules) text = `${text}\n\n${mountedRules}`;
       const res = await orcaApi.plugin.request('clipboard.copy', { text });
       const ok = !!(res && res.ok);
       flashButton(btn, ok ? '已复制 ✓' : '复制失败', ok ? 'state-ok' : 'state-danger');
@@ -1528,13 +1530,17 @@
     }
     $('paneDispatch').hidden = tab !== 'dispatch';
     $('paneSkills').hidden = tab !== 'skills';
+    if ($('paneRules')) $('paneRules').hidden = tab !== 'rules';
     document.querySelectorAll('.top-tabs .tab-btn').forEach((b) => {
       const on = b.getAttribute('data-tab') === tab;
       b.classList.toggle('active', on);
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
     const ind = $('tabIndicator');
-    if (ind) ind.style.transform = tab === 'skills' ? 'translateX(100%)' : 'translateX(0)';
+    if (ind) {
+      const offset = tab === 'skills' ? '100%' : (tab === 'rules' ? '200%' : '0');
+      ind.style.transform = `translateX(${offset})`;
+    }
     if (window.HXGlisse && window.HXGlisse.scan) {
       requestAnimationFrame(() => window.HXGlisse.scan(document));
     }
@@ -2302,4 +2308,250 @@ try {
       }, 2400);
     }
   });
+
+  // ========== 规则库模块（纯本地自定义，不内置任何私人规则） ==========
+  const RULES_STORAGE_KEY = 'yeye_rules_v1';
+  let ruleFilter = 'all';
+  let editingRuleId = null;
+  let rulesCache = null;
+
+  function loadRules() {
+    if (Array.isArray(rulesCache)) return rulesCache;
+    try {
+      const raw = localStorage.getItem(RULES_STORAGE_KEY);
+      const arr = raw ? JSON.parse(raw) : [];
+      rulesCache = Array.isArray(arr) ? arr : [];
+      return rulesCache;
+    } catch {
+      rulesCache = [];
+      return rulesCache;
+    }
+  }
+
+  function saveRules(rules) {
+    rulesCache = Array.isArray(rules) ? rules : [];
+    try {
+      localStorage.setItem(RULES_STORAGE_KEY, JSON.stringify(rulesCache));
+    } catch { /* ignore */ }
+    try {
+      orcaApi.plugin.request('rules.save', { rules: rulesCache }).catch(() => {});
+    } catch { /* ignore */ }
+  }
+
+  async function hydrateRulesFromWorker() {
+    try {
+      const res = await orcaApi.plugin.request('rules.load', {});
+      if (res && res.ok && Array.isArray(res.rules) && res.rules.length > 0) {
+        rulesCache = res.rules;
+        try { localStorage.setItem(RULES_STORAGE_KEY, JSON.stringify(rulesCache)); } catch {}
+        renderRules();
+      }
+    } catch { /* ignore */ }
+  }
+
+  function getMountedRulesText() {
+    const rules = loadRules().filter((r) => r && r.enabled && r.content && r.content.trim());
+    if (!rules.length) return '';
+    const ordered = [
+      ...rules.filter((r) => r.scope === 'global'),
+      ...rules.filter((r) => r.scope !== 'global')
+    ];
+    return ordered.map((r) => {
+      const tag = r.scope === 'global' ? '总规则' : '项目规则';
+      const loc = r.folder ? `（${r.folder}）` : '';
+      return `【${tag}：${r.name || '未命名规则'}${loc}】\n${r.content.trim()}`;
+    }).join('\n\n');
+  }
+
+  function escapeRuleHtml(str) {
+    return String(str || '').replace(/[&<>"']/g, (c) => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]
+    ));
+  }
+
+  function renderRules() {
+    const listEl = $('ruleList');
+    const emptyEl = $('ruleEmptyTip');
+    if (!listEl || !emptyEl) return;
+    const allRules = loadRules();
+    const filtered = ruleFilter === 'all' ? allRules : allRules.filter((r) => r.scope === ruleFilter);
+    emptyEl.hidden = filtered.length > 0;
+    listEl.innerHTML = '';
+
+    filtered.forEach((rule) => {
+      const card = document.createElement('div');
+      card.className = 'kickoff-item';
+      const scopeLabel = rule.scope === 'global' ? '总规则' : '项目规则';
+      const scopeCls = rule.scope === 'global' ? 'scope-global' : 'scope-project';
+      const folderHtml = rule.folder ? `<span class="rule-folder-tag">📁 ${escapeRuleHtml(rule.folder)}</span>` : '';
+      const preview = String(rule.content || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      card.innerHTML = `
+        <div class="kickoff-main">
+          <div class="kickoff-title-row">
+            <span class="rule-scope-badge ${scopeCls}">${scopeLabel}</span>
+            <span class="kickoff-name">${escapeRuleHtml(rule.name || '未命名规则')}</span>
+          </div>
+          ${folderHtml ? `<div class="rule-meta-line">${folderHtml}</div>` : ''}
+          <div class="rule-meta-line">${escapeRuleHtml(preview || '（空内容）')} · ${(rule.content || '').length} 字</div>
+        </div>
+        <div class="kickoff-actions">
+          <button type="button" class="btn btn-xs btn-ghost" data-rule-act="copy" data-rule-id="${escapeRuleHtml(rule.id)}">复制</button>
+          <button type="button" class="btn btn-xs btn-ghost" data-rule-act="edit" data-rule-id="${escapeRuleHtml(rule.id)}">编辑</button>
+          <button type="button" class="btn btn-xs btn-ghost" data-rule-act="del" data-rule-id="${escapeRuleHtml(rule.id)}">删除</button>
+          <label class="switch" title="开启后随「开局通用提示词」一并复制">
+            <input type="checkbox" data-rule-act="toggle" data-rule-id="${escapeRuleHtml(rule.id)}" ${rule.enabled ? 'checked' : ''}>
+            <span class="slider"></span>
+          </label>
+        </div>
+      `;
+      listEl.appendChild(card);
+    });
+  }
+
+  function openRuleModal(rule) {
+    const bd = $('ruleModalBackdrop');
+    if (!bd) return;
+    editingRuleId = rule ? rule.id : null;
+    $('ruleModalTitle').textContent = rule ? '编辑规则' : '新建规则';
+    $('ruleNameInput').value = rule ? (rule.name || '') : '';
+    $('ruleScopeSelect').value = rule ? (rule.scope || 'project') : 'project';
+    if ($('ruleFolderInput')) $('ruleFolderInput').value = rule ? (rule.folder || '') : '';
+    $('ruleContentInput').value = rule ? (rule.content || '') : '';
+    bd.hidden = false;
+    $('ruleNameInput').focus();
+  }
+
+  function closeRuleModal() {
+    const bd = $('ruleModalBackdrop');
+    if (bd) bd.hidden = true;
+    editingRuleId = null;
+  }
+
+  async function importRuleFiles(fileList) {
+    const files = Array.from(fileList || []).filter((f) => /\.(md|markdown|txt)$/i.test(f.name || ''));
+    if (!files.length) return;
+    const rules = loadRules();
+    for (const file of files) {
+      const content = await file.text();
+      const baseName = file.name.replace(/\.(md|markdown|txt)$/i, '');
+      const existing = rules.find((r) => r && r.name === baseName);
+      if (existing) {
+        existing.content = content;
+        existing.updatedAt = Date.now();
+      } else {
+        const isGlobal = /总规则|多Agent协作/i.test(baseName);
+        rules.unshift({
+          id: `rule_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          name: baseName,
+          scope: isGlobal ? 'global' : 'project',
+          folder: '',
+          content,
+          enabled: true,
+          updatedAt: Date.now()
+        });
+      }
+    }
+    saveRules(rules);
+    renderRules();
+  }
+
+  if ($('addRuleBtn')) {
+    $('addRuleBtn').addEventListener('click', () => openRuleModal(null));
+  }
+  if ($('importRuleBtn') && $('ruleFileInput')) {
+    $('importRuleBtn').addEventListener('click', () => $('ruleFileInput').click());
+    $('ruleFileInput').addEventListener('change', async (e) => {
+      await importRuleFiles(e.target.files);
+      e.target.value = '';
+    });
+  }
+  if ($('ruleDropZone')) {
+    const dz = $('ruleDropZone');
+    dz.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dz.classList.add('is-dragover');
+    });
+    dz.addEventListener('dragleave', () => dz.classList.remove('is-dragover'));
+    dz.addEventListener('drop', async (e) => {
+      e.preventDefault();
+      dz.classList.remove('is-dragover');
+      await importRuleFiles(e.dataTransfer && e.dataTransfer.files);
+    });
+  }
+  document.querySelectorAll('.rule-filter-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      ruleFilter = btn.getAttribute('data-rule-filter') || 'all';
+      document.querySelectorAll('.rule-filter-btn').forEach((b) => b.classList.toggle('active', b === btn));
+      renderRules();
+    });
+  });
+  if ($('ruleList')) {
+    $('ruleList').addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-rule-act]');
+      if (!btn) return;
+      const act = btn.getAttribute('data-rule-act');
+      const id = btn.getAttribute('data-rule-id');
+      const rules = loadRules();
+      const idx = rules.findIndex((r) => r.id === id);
+      if (idx < 0) return;
+      if (act === 'copy') {
+        const res = await orcaApi.plugin.request('clipboard.copy', { text: rules[idx].content || '' });
+        const ok = !!(res && res.ok);
+        flashButton(btn, ok ? '已复制' : '失败', ok ? 'state-ok' : 'state-danger');
+      } else if (act === 'edit') {
+        openRuleModal(rules[idx]);
+      } else if (act === 'del') {
+        rules.splice(idx, 1);
+        saveRules(rules);
+        renderRules();
+      }
+    });
+    $('ruleList').addEventListener('change', (e) => {
+      const inp = e.target.closest('input[data-rule-act="toggle"]');
+      if (!inp) return;
+      const id = inp.getAttribute('data-rule-id');
+      const rules = loadRules();
+      const target = rules.find((r) => r.id === id);
+      if (target) {
+        target.enabled = !!inp.checked;
+        saveRules(rules);
+      }
+    });
+  }
+  if ($('ruleModalClose')) $('ruleModalClose').addEventListener('click', closeRuleModal);
+  if ($('ruleModalCancel')) $('ruleModalCancel').addEventListener('click', closeRuleModal);
+  if ($('ruleModalSave')) {
+    $('ruleModalSave').addEventListener('click', () => {
+      const name = ($('ruleNameInput').value || '').trim() || '未命名规则';
+      const scope = $('ruleScopeSelect').value === 'global' ? 'global' : 'project';
+      const folder = $('ruleFolderInput') ? ($('ruleFolderInput').value || '').trim() : '';
+      const content = $('ruleContentInput').value || '';
+      const rules = loadRules();
+      if (editingRuleId) {
+        const target = rules.find((r) => r.id === editingRuleId);
+        if (target) {
+          target.name = name;
+          target.scope = scope;
+          target.folder = folder;
+          target.content = content;
+          target.updatedAt = Date.now();
+        }
+      } else {
+        rules.unshift({
+          id: `rule_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          name,
+          scope,
+          folder,
+          content,
+          enabled: true,
+          updatedAt: Date.now()
+        });
+      }
+      saveRules(rules);
+      closeRuleModal();
+      renderRules();
+    });
+  }
+  renderRules();
+  hydrateRulesFromWorker();
 })();

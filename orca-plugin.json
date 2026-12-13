@@ -3,7 +3,7 @@
   "id": "yeye-agent-router",
   "publisher": "zcq19991029",
   "name": "夜夜 Agent 工作台",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "自动探测本机 Agent 与真实可用模型；把任务拆分、子代理分工、常用提示词与 Skill 开关收在一页，一键复制成可粘进会话的指令。Skill 与插件更新统一从 GitHub 仓库拉取。",
   "license": "MIT",
   "repository": "https://github.com/zcq19991029/orca-yeye-agent-router",
