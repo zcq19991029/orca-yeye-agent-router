@@ -1806,7 +1806,7 @@
     }
 
     const staleCnt = catalog.filter((x) => !x.protected && typeof x.daysAgo === 'number' && x.daysAgo >= 14).length;
-    const userCnt = catalog.filter((x) => x.originTag === 'user').length;
+    const userCnt = catalog.filter((x) => x.originTag === 'user' && x.sourceType !== 'github').length;
     const builtinCnt = catalog.filter((x) => x.protected).length;
     const githubCnt = catalog.filter((x) => x.sourceType === 'github').length;
     $('sfAll').textContent = String(catalog.length);
@@ -1822,7 +1822,7 @@
     const kw = state.skillQuery.trim().toLowerCase();
     const filtered = catalog.filter((it) => {
       if (state.skillFilter === 'updatable' && it.status !== 'update_available') return false;
-      if (state.skillFilter === 'user' && it.originTag !== 'user') return false;
+      if (state.skillFilter === 'user' && (it.originTag !== 'user' || it.sourceType === 'github')) return false;
       if (state.skillFilter === 'builtin' && !it.protected) return false;
       if (state.skillFilter === 'missing' && !isMissing(it)) return false;
       if (state.skillFilter === 'stale' && (it.protected || typeof it.daysAgo !== 'number' || it.daysAgo < 14)) return false;
@@ -1866,7 +1866,7 @@
         return `<span class="src-tag github" title="来自网站 Skill 索引的 GitHub 引用${esc(repo)}">GitHub 索引</span>`;
       }
       if (it.sourceType === 'github') return `<span class="src-tag github" title="GitHub 来源：${esc(it.githubRepo || '')}${it.isGitRepo ? ' (git 仓库)' : ''}">GitHub</span>`;
-      return '<span class="src-tag user" title="你自行从 GitHub 或外部安装的 Skill，可放心卸载">自装</span>';
+      return '<span class="src-tag user" title="非 GitHub 源的本地/第三方导入 Skill，可放心卸载">第三方</span>';
     }
 
     listEl.innerHTML = filtered
