@@ -23,7 +23,7 @@ const SITE_ORIGIN = 'https://zcq1029zjy1216.cn'
 const API_KEY = 'sb_publishable_FcVnLx3TNrj6HnbgarYnRw_DW4-yFzd'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.13-0015'
+const LOCAL_PLUGIN_VERSION = '2026.12.13-0025'
 
 const ORCA_BUILTIN_SLUGS = new Set([
   'orca-cli',
@@ -1768,6 +1768,29 @@ async function checkCloudUpdates(orca: OrcaWorkerApi): Promise<UpdatesCheckResul
   skillsCatalog.sort((a, b) => (rank[a.status] - rank[b.status]) || a.slug.localeCompare(b.slug))
 
   const totalMissingCount = skillsCatalog.filter((s) => s.status === 'missing_targets').length
+
+  // 从插件独立 GitHub 仓库检查最新版本（绕过已废弃的网站 ZIP 接口）
+  if (!pluginUpdate) {
+    try {
+      const rawUrl = 'https://raw.githubusercontent.com/zcq19991029/orca-yeye-agent-router/main/src/worker.ts?t=' + Date.now()
+      const ghResp = await fetch(rawUrl, { signal: AbortSignal.timeout(6000) })
+      if (ghResp.ok) {
+        const ghText = await ghResp.text()
+        const m = ghText.match(/const\s+LOCAL_PLUGIN_VERSION\s*=\s*['"]([^'"]+)['"]/)
+        if (m && m[1] && compareVersion(m[1], LOCAL_PLUGIN_VERSION) > 0) {
+          pluginUpdate = {
+            slug: PLUGIN_SLUG,
+            kind: 'plugin',
+            title: '夜夜 Agent 工作台',
+            localVersion: LOCAL_PLUGIN_VERSION,
+            remoteVersion: m[1],
+            zipUrl: 'https://github.com/zcq19991029/orca-yeye-agent-router/archive/refs/heads/main.zip',
+            hasUpdate: true
+          }
+        }
+      }
+    } catch { /* ignore */ }
+  }
 
   return {
     ok: remoteOk,
