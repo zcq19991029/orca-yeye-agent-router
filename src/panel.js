@@ -2395,24 +2395,23 @@ try {
 
     filtered.forEach((rule) => {
       const card = document.createElement('div');
-      card.className = 'kickoff-item';
+      card.className = 'rule-card-compact';
       const scopeLabel = rule.scope === 'global' ? '总规则' : '项目规则';
       const scopeCls = rule.scope === 'global' ? 'scope-global' : 'scope-project';
-      const folderHtml = rule.folder ? `<span class="rule-folder-tag">📁 ${escapeRuleHtml(rule.folder)}</span>` : '';
-      const preview = String(rule.content || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      const preview = String(rule.content || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+      card.title = `${rule.name || '未命名规则'}${rule.folder ? ' · ' + rule.folder : ''}\n${preview || '（空内容）'}`;
       card.innerHTML = `
-        <div class="kickoff-main">
-          <div class="kickoff-title-row">
+        <div class="rule-card-info">
+          <div class="rule-card-top">
             <span class="rule-scope-badge ${scopeCls}">${scopeLabel}</span>
-            <span class="kickoff-name">${escapeRuleHtml(rule.name || '未命名规则')}</span>
+            <span class="rule-card-name">${escapeRuleHtml(rule.name || '未命名规则')}</span>
           </div>
-          ${folderHtml ? `<div class="rule-meta-line">${folderHtml}</div>` : ''}
-          <div class="rule-meta-line">${escapeRuleHtml(preview || '（空内容）')} · ${(rule.content || '').length} 字</div>
+          ${rule.folder ? `<div class="rule-card-folder">📁 ${escapeRuleHtml(rule.folder)}</div>` : ''}
         </div>
-        <div class="kickoff-actions">
-          <button type="button" class="btn btn-xs btn-ghost" data-rule-act="copy" data-rule-id="${escapeRuleHtml(rule.id)}">复制</button>
+        <div class="rule-card-actions">
+          <button type="button" class="btn btn-xs btn-sky" data-rule-act="copy" data-rule-id="${escapeRuleHtml(rule.id)}" title="复制规则全文发给 AI">复制</button>
           <button type="button" class="btn btn-xs btn-ghost" data-rule-act="edit" data-rule-id="${escapeRuleHtml(rule.id)}">编辑</button>
-          <button type="button" class="btn btn-xs btn-ghost" data-rule-act="del" data-rule-id="${escapeRuleHtml(rule.id)}">删除</button>
+          <button type="button" class="btn btn-xs btn-ghost" data-rule-act="del" data-rule-id="${escapeRuleHtml(rule.id)}">删</button>
           <label class="switch" title="开启后随「开局通用提示词」一并复制">
             <input type="checkbox" data-rule-act="toggle" data-rule-id="${escapeRuleHtml(rule.id)}" ${rule.enabled ? 'checked' : ''}>
             <span class="slider"></span>

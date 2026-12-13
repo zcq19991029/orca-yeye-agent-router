@@ -2329,3 +2329,47 @@ html[data-theme="light"] .hero-upd-btn.state-updating {
   gap: 8px;
   margin-top: 12px;
 }
+
+/* ========== 紧凑规则卡片（防溢出、操作按钮常驻右侧） ========== */
+.rule-card-compact {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.03);
+  min-width: 0;
+}
+.rule-card-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+}
+.rule-card-top {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.rule-card-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rule-card-folder {
+  font-size: 11px;
+  color: var(--text-muted, rgba(255, 255, 255, 0.55));
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rule-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}

@@ -23,7 +23,7 @@ const SITE_ORIGIN = 'https://zcq1029zjy1216.cn'
 const API_KEY = 'sb_publishable_FcVnLx3TNrj6HnbgarYnRw_DW4-yFzd'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.13-0045'
+const LOCAL_PLUGIN_VERSION = '2026.12.13-0050'
 
 const ORCA_BUILTIN_SLUGS = new Set([
   'orca-cli',
@@ -2236,14 +2236,13 @@ async function applyPluginUpdate(
     }
     const updParsed = parseJsonSafe<CliResp>(updRes.stdout) || parseJsonSafe<CliResp>(updRes.stderr)
     if (updParsed?.ok) {
-      // 延迟 350ms detached 重启 worker，避免先杀掉自己导致本次 RPC 断连
+      // 延迟 350ms detached 执行 disable -> enable -> open，彻底刷新 Worker 与 WebView 缓存
       setTimeout(() => {
         try {
+          const reloadCmd = `${orcaBin} plugin disable "${pluginKey}" && ${orcaBin} plugin enable "${pluginKey}" && ${orcaBin} plugin open "${pluginKey}"`
           const child = spawn(
             process.platform === 'win32' ? 'cmd.exe' : 'sh',
-            process.platform === 'win32'
-              ? ['/c', `${orcaBin} plugin restart "${pluginKey}"`]
-              : ['-c', `${orcaBin} plugin restart "${pluginKey}"`],
+            process.platform === 'win32' ? ['/c', reloadCmd] : ['-c', reloadCmd],
             { detached: true, stdio: 'ignore', windowsHide: true }
           )
           child.unref()
