@@ -23,7 +23,7 @@ const SITE_ORIGIN = 'https://zcq1029zjy1216.cn'
 const API_KEY = 'sb_publishable_FcVnLx3TNrj6HnbgarYnRw_DW4-yFzd'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.13-0025'
+const LOCAL_PLUGIN_VERSION = '2026.12.13-0035'
 
 const ORCA_BUILTIN_SLUGS = new Set([
   'orca-cli',
@@ -1769,11 +1769,19 @@ async function checkCloudUpdates(orca: OrcaWorkerApi): Promise<UpdatesCheckResul
 
   const totalMissingCount = skillsCatalog.filter((s) => s.status === 'missing_targets').length
 
-  // 从插件独立 GitHub 仓库检查最新版本（绕过已废弃的网站 ZIP 接口）
+  // 从插件独立 GitHub 仓库检查最新版本（使用 GitHub Contents API，无 5 分钟 CDN 缓存延迟）
   if (!pluginUpdate) {
     try {
-      const rawUrl = 'https://raw.githubusercontent.com/zcq19991029/orca-yeye-agent-router/main/src/worker.ts?t=' + Date.now()
-      const ghResp = await fetch(rawUrl, { signal: AbortSignal.timeout(6000) })
+      const apiUrl = 'https://api.github.com/repos/zcq19991029/orca-yeye-agent-router/contents/src/worker.ts'
+      let ghResp = await fetch(apiUrl, {
+        headers: { Accept: 'application/vnd.github.raw+json', 'User-Agent': 'orca-yeye-agent-router' },
+        signal: AbortSignal.timeout(6000)
+      })
+      if (!ghResp.ok) {
+        ghResp = await fetch('https://raw.githubusercontent.com/zcq19991029/orca-yeye-agent-router/main/src/worker.ts?t=' + Date.now(), {
+          signal: AbortSignal.timeout(6000)
+        })
+      }
       if (ghResp.ok) {
         const ghText = await ghResp.text()
         const m = ghText.match(/const\s+LOCAL_PLUGIN_VERSION\s*=\s*['"]([^'"]+)['"]/)
@@ -2493,8 +2501,24 @@ function pruneDisabledTargetDirs(disabledNames: string[]): { ok: boolean; remove
     return writeSystemClipboard(String(text ?? ''))
   })
 
+  const getRulesFilePath = () => {
+    const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming')
+    return path.join(appData, 'orca', 'plugins-data', 'local.yeye-agent-router', 'rules.json')
+  }
+
   orca.panels.handle('rules.load', async () => {
     try {
+      const fp = getRulesFilePath()
+      if (fs.existsSync(fp)) {
+        const arr = JSON.parse(fs.readFileSync(fp, 'utf8'))
+        if (Array.isArray(arr)) return { ok: true, rules: arr }
+      }
+      // 兼容旧 storage.json 里的 rules_v1
+      const legacy = path.join(path.dirname(fp), 'storage.json')
+      if (fs.existsSync(legacy)) {
+        const data = JSON.parse(fs.readFileSync(legacy, 'utf8'))
+        if (Array.isArray(data?.rules_v1)) return { ok: true, rules: data.rules_v1 }
+      }
       const saved = await orca.storage.get('rules_v1')
       return { ok: true, rules: Array.isArray(saved) ? saved : [] }
     } catch {
@@ -2505,7 +2529,10 @@ function pruneDisabledTargetDirs(disabledNames: string[]): { ok: boolean; remove
   orca.panels.handle('rules.save', async ({ rules }) => {
     try {
       const arr = Array.isArray(rules) ? rules : []
-      await orca.storage.set('rules_v1', arr)
+      const fp = getRulesFilePath()
+      fs.mkdirSync(path.dirname(fp), { recursive: true })
+      fs.writeFileSync(fp, JSON.stringify(arr, null, 2), 'utf8')
+      await orca.storage.set('rules_v1', arr).catch(() => {})
       return { ok: true }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }
