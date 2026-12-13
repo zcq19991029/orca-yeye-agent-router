@@ -23,7 +23,7 @@ const SITE_ORIGIN = 'https://zcq1029zjy1216.cn'
 const API_KEY = 'sb_publishable_FcVnLx3TNrj6HnbgarYnRw_DW4-yFzd'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.13-0050'
+const LOCAL_PLUGIN_VERSION = '2026.12.13-0060'
 
 const ORCA_BUILTIN_SLUGS = new Set([
   'orca-cli',
@@ -1826,19 +1826,29 @@ async function downloadAndExtractZip(zipUrl: string, destDir: string, headers?: 
   const buf = Buffer.from(await resp.arrayBuffer())
   if (buf.length < 22 || buf[0] !== 0x50 || buf[1] !== 0x4b) throw new Error('下载的压缩包无效（非 ZIP）')
   const tmpZip = path.join(os.tmpdir(), `yeye-upd-${Date.now()}-${Math.random().toString(16).slice(2)}.zip`)
+  const tmpExtract = path.join(os.tmpdir(), `yeye-ext-${Date.now()}-${Math.random().toString(16).slice(2)}`)
   fs.writeFileSync(tmpZip, buf)
+  fs.mkdirSync(tmpExtract, { recursive: true })
   fs.mkdirSync(destDir, { recursive: true })
   try {
     if (process.platform === 'win32') {
-      const ps = `Expand-Archive -Force -LiteralPath '${tmpZip.replace(/'/g, "''")}' -DestinationPath '${destDir.replace(/'/g, "''")}'`
+      const ps = `Expand-Archive -Force -LiteralPath '${tmpZip.replace(/'/g, "''")}' -DestinationPath '${tmpExtract.replace(/'/g, "''")}'`
       const r = await runShell(`powershell.exe -NoProfile -NonInteractive -Command "${ps}"`, 25_000)
       if (r.code !== 0) throw new Error(r.stderr.trim() || '解压失败')
     } else {
-      const r = await runShell(`unzip -o "${tmpZip}" -d "${destDir}"`, 25_000)
+      const r = await runShell(`unzip -o "${tmpZip}" -d "${tmpExtract}"`, 25_000)
       if (r.code !== 0) throw new Error(r.stderr.trim() || '解压失败')
     }
+    // 剥离 GitHub archive ZIP 自带的单层顶层包裹目录（如 orca-yeye-agent-router-main/）
+    const topEntries = fs.readdirSync(tmpExtract, { withFileTypes: true }).filter((e) => e.name !== '__MACOSX')
+    let copySrc = tmpExtract
+    if (topEntries.length === 1 && topEntries[0].isDirectory()) {
+      copySrc = path.join(tmpExtract, topEntries[0].name)
+    }
+    fs.cpSync(copySrc, destDir, { recursive: true, force: true })
   } finally {
     try { fs.unlinkSync(tmpZip) } catch { /* ignore */ }
+    try { fs.rmSync(tmpExtract, { recursive: true, force: true }) } catch { /* ignore */ }
   }
 }
 
@@ -2236,10 +2246,10 @@ async function applyPluginUpdate(
     }
     const updParsed = parseJsonSafe<CliResp>(updRes.stdout) || parseJsonSafe<CliResp>(updRes.stderr)
     if (updParsed?.ok) {
-      // 延迟 350ms detached 执行 disable -> enable -> open，彻底刷新 Worker 与 WebView 缓存
+      // 延迟 350ms detached 执行 restart -> open（不调用 disable，避免触发 Orca 重新审批）
       setTimeout(() => {
         try {
-          const reloadCmd = `${orcaBin} plugin disable "${pluginKey}" && ${orcaBin} plugin enable "${pluginKey}" && ${orcaBin} plugin open "${pluginKey}"`
+          const reloadCmd = `${orcaBin} plugin restart "${pluginKey}" && ${orcaBin} plugin open "${pluginKey}"`
           const child = spawn(
             process.platform === 'win32' ? 'cmd.exe' : 'sh',
             process.platform === 'win32' ? ['/c', reloadCmd] : ['-c', reloadCmd],
