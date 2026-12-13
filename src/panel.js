@@ -791,15 +791,18 @@
     const skipTip = mountedHits.length
       ? `<div class="kickoff-hint mount-picker-hint">另有 ${mountedHits.length} 项已挂载：${esc(mountedHits.map((s) => s.slug).join('、'))}（已在上方开关列表，不会重复出现）</div>`
       : '';
-    box.innerHTML = skipTip + list.map((s) => (
-      `<button type="button" class="kickoff-skill-opt" data-mount-slug="${esc(s.slug)}">` +
-        `<span class="kickoff-skill-opt-meta">` +
-          `<span class="kickoff-skill-opt-name">${esc(s.title || s.slug)}</span>` +
-          `<span class="kickoff-skill-opt-slug">$${esc(s.slug)}</span>` +
-        `</span>` +
-        `<span class="kickoff-mini-btn">挂载</span>` +
-      `</button>`
-    )).join('');
+    box.innerHTML = skipTip + list.map((s) => {
+      const tip = [s.title || s.slug, `$${s.slug}`, s.desc || s.summary || ''].filter(Boolean).join('\n');
+      return (
+        `<button type="button" class="kickoff-skill-opt" data-mount-slug="${esc(s.slug)}" title="${esc(tip)}">` +
+          `<span class="kickoff-skill-opt-meta">` +
+            `<span class="kickoff-skill-opt-name">${esc(s.title || s.slug)}</span>` +
+            `<span class="kickoff-skill-opt-slug">$${esc(s.slug)}</span>` +
+          `</span>` +
+          `<span class="kickoff-mini-btn">挂载</span>` +
+        `</button>`
+      );
+    }).join('');
   }
 
   function openCustomDrawer(editMode) {
