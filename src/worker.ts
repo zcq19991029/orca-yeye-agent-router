@@ -23,7 +23,7 @@ const SITE_ORIGIN = 'https://zcq1029zjy1216.cn'
 const API_KEY = 'sb_publishable_FcVnLx3TNrj6HnbgarYnRw_DW4-yFzd'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.13-0080'
+const LOCAL_PLUGIN_VERSION = '2026.12.13-0085'
 
 const ORCA_BUILTIN_SLUGS = new Set([
   'orca-cli',
@@ -1596,7 +1596,7 @@ async function checkCloudUpdates(orca: OrcaWorkerApi): Promise<UpdatesCheckResul
       const remoteSha = String(it.latest_sha || '').trim()
       const localSha = loc ? String((loc as { localSha?: string }).localSha || '').trim() : ''
       const localGhRepo = loc ? String((loc as { githubRepo?: string }).githubRepo || '').trim().toLowerCase() : ''
-      const migratedToIndependentRepo = Boolean(localGhRepo && ghRepo && localGhRepo !== ghRepo.toLowerCase())
+      const migratedToIndependentRepo = Boolean(localGhRepo && (localGhRepo.includes('yeye-skill-') || (ghRepo && localGhRepo !== ghRepo.toLowerCase())))
       let hasUpdate: boolean
       if (migratedToIndependentRepo) {
         // 本地已迁移到独立 Skill 仓库（如 zcq19991029/yeye-skill-*），跳过旧社区仓库比对，避免拉取已删除的旧仓库报 404
