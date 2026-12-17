@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.17-0135'
+const LOCAL_PLUGIN_VERSION = '2026.12.17-0140'
 
 const ORCA_BUILTIN_SLUGS = new Set([
   'orca-cli',
@@ -2083,64 +2083,107 @@ async function applyPluginUpdate(
   zipUrl: string
 ): Promise<{ ok: boolean; approveCmd?: string; installed?: boolean; reloading?: boolean; error?: string }> {
   if (!/^[a-z0-9][a-z0-9._-]{1,63}$/i.test(slug)) return { ok: false, error: '非法插件标识' }
-  const destDir = path.join(os.homedir(), '.orca', 'local-plugins', slug)
-  const pluginKey = `local.${slug}`
   const orcaBin = resolveOrcaBin()
+  type CliResp = {
+    ok?: boolean
+    error?: { code?: string; message?: string; data?: { approvalFingerprint?: string; command?: string } }
+  }
+  type PluginListItem = {
+    pluginKey?: string
+    repository?: string
+    source?: { kind?: string; path?: string | null; reference?: string | null }
+  }
+  type PluginListResp = {
+    ok?: boolean
+    result?: { plugins?: PluginListItem[] }
+  }
+
+  // 先探测本机真实安装的插件 Key 与安装来源：
+  // - GitHub 安装用户的 pluginKey 通常是 zcq19991029.yeye-agent-router（source.kind !== 'local-path'）
+  // - 本地目录开发安装用户的 pluginKey 是 local.yeye-agent-router（source.kind === 'local-path'）
+  let detectedKey = ''
+  let detectedSourceKind = ''
+  let detectedLocalPath = ''
   try {
+    const listRes = await runShell(`${orcaBin} plugin list --json`, 15_000)
+    const listParsed = parseJsonSafe<PluginListResp>(listRes.stdout) || parseJsonSafe<PluginListResp>(listRes.stderr)
+    const plugins = listParsed?.result?.plugins || []
+    const matched =
+      plugins.find((p) => p.pluginKey && p.pluginKey.endsWith(`.${slug}`) && p.source?.kind !== 'local-path') ||
+      plugins.find((p) => p.pluginKey && p.pluginKey.endsWith(`.${slug}`)) ||
+      plugins.find((p) => String(p.repository || '').toLowerCase().includes(`orca-${slug}`))
+    if (matched?.pluginKey) {
+      detectedKey = matched.pluginKey
+      detectedSourceKind = String(matched.source?.kind || '')
+      detectedLocalPath = String(matched.source?.path || '')
+    }
+  } catch { /* ignore */ }
+
+  const pluginKey = detectedKey || `local.${slug}`
+  const isLocalPathInstall = !detectedKey || detectedSourceKind === 'local-path'
+
+  const triggerReload = (keyToReload: string) => {
+    setTimeout(() => {
+      try {
+        const reloadCmd = `${orcaBin} plugin restart "${keyToReload}" && ${orcaBin} plugin open "${keyToReload}"`
+        const child = spawn(
+          process.platform === 'win32' ? 'cmd.exe' : 'sh',
+          process.platform === 'win32' ? ['/c', reloadCmd] : ['-c', reloadCmd],
+          { detached: true, stdio: 'ignore', windowsHide: true }
+        )
+        child.unref()
+      } catch { /* ignore */ }
+    }, 350)
+  }
+
+  try {
+    // 1. GitHub / 商店等非 local-path 安装：直接调用原生 orca plugin update <pluginKey>，同仓库自动保留授权（approval: kept）
+    if (!isLocalPathInstall) {
+      const updRes = await runShell(`${orcaBin} plugin update "${pluginKey}" --json`, 30_000)
+      const updParsed = parseJsonSafe<CliResp>(updRes.stdout) || parseJsonSafe<CliResp>(updRes.stderr)
+      if (updParsed?.ok) {
+        triggerReload(pluginKey)
+        return { ok: true, installed: true, reloading: true }
+      }
+      const updCode = updParsed?.error?.code
+      if (updCode === 'approval_required' || updCode === 'approval_stale') {
+        const fp = updParsed?.error?.data?.approvalFingerprint
+        const approveCmd =
+          updParsed?.error?.data?.command ||
+          (fp ? `orca plugin update "${pluginKey}" --approve ${fp}` : `orca plugin update "${pluginKey}"`)
+        await writeSystemClipboard(approveCmd)
+        return { ok: true, installed: false, approveCmd }
+      }
+      return {
+        ok: false,
+        error: updParsed?.error?.message || updRes.stderr.trim() || '插件更新执行失败'
+      }
+    }
+
+    // 2. 本地目录（local-path）安装：下载 ZIP 覆盖本地目录，再用 orca plugin install <destDir> 重算 hash 并保留授权
+    const destDir = detectedLocalPath || path.join(os.homedir(), '.orca', 'local-plugins', slug)
     await downloadAndExtractZip(resolveFullUrl(zipUrl), destDir)
 
-    // 本地路径插件用 orca plugin install <destDir> --json 重算 contentHash 并保留授权（approval: kept）
     const updRes = await runShell(`${orcaBin} plugin install "${destDir}" --json`, 25_000)
-    type CliResp = {
-      ok?: boolean
-      error?: { code?: string; message?: string; data?: { approvalFingerprint?: string; command?: string } }
-    }
     const updParsed = parseJsonSafe<CliResp>(updRes.stdout) || parseJsonSafe<CliResp>(updRes.stderr)
     if (updParsed?.ok) {
-      // 延迟 350ms detached 执行 restart -> open（不调用 disable，避免触发 Orca 重新审批）
-      setTimeout(() => {
-        try {
-          const reloadCmd = `${orcaBin} plugin restart "${pluginKey}" && ${orcaBin} plugin open "${pluginKey}"`
-          const child = spawn(
-            process.platform === 'win32' ? 'cmd.exe' : 'sh',
-            process.platform === 'win32' ? ['/c', reloadCmd] : ['-c', reloadCmd],
-            { detached: true, stdio: 'ignore', windowsHide: true }
-          )
-          child.unref()
-        } catch { /* ignore */ }
-      }, 350)
+      triggerReload(pluginKey)
       return { ok: true, installed: true, reloading: true }
     }
 
     const updCode = updParsed?.error?.code
-    // 只有真正需要审批时才提示用户授权
     if (updCode === 'approval_required' || updCode === 'approval_stale') {
       const fp = updParsed?.error?.data?.approvalFingerprint
-      const approveCmd = fp
-        ? `orca plugin update "${pluginKey}" --approve ${fp}`
-        : updParsed?.error?.data?.command || `orca plugin update "${pluginKey}"`
-      await writeSystemClipboard(approveCmd)
-      return { ok: true, installed: false, approveCmd }
-    }
-
-    // 其他情况（如从未安装）降级尝试 install
-    const instRes = await runShell(`${orcaBin} plugin install "${destDir}" --json`, 25_000)
-    const instParsed = parseJsonSafe<CliResp>(instRes.stdout) || parseJsonSafe<CliResp>(instRes.stderr)
-    if (instParsed?.ok) {
-      return { ok: true, installed: true, reloading: true }
-    }
-    if (instParsed?.error?.code === 'approval_required' || instParsed?.error?.code === 'approval_stale') {
-      const fp = instParsed?.error?.data?.approvalFingerprint
-      const approveCmd = fp
-        ? `orca plugin install "${destDir}" --approve ${fp}`
-        : instParsed?.error?.data?.command || `orca plugin install "${destDir}"`
+      const approveCmd =
+        updParsed?.error?.data?.command ||
+        (fp ? `orca plugin install "${destDir}" --approve ${fp}` : `orca plugin install "${destDir}"`)
       await writeSystemClipboard(approveCmd)
       return { ok: true, installed: false, approveCmd }
     }
 
     return {
       ok: false,
-      error: updParsed?.error?.message || instParsed?.error?.message || updRes.stderr.trim() || '更新执行失败'
+      error: updParsed?.error?.message || updRes.stderr.trim() || '更新执行失败'
     }
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
