@@ -19,11 +19,9 @@ import type {
 const STORAGE_KEY = 'orca_orchestration_routing_v1'
 const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
-const SITE_ORIGIN = 'https://zcq1029zjy1216.cn'
-const API_KEY = 'sb_publishable_FcVnLx3TNrj6HnbgarYnRw_DW4-yFzd'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.13-0130'
+const LOCAL_PLUGIN_VERSION = '2026.12.17-0135'
 
 const ORCA_BUILTIN_SLUGS = new Set([
   'orca-cli',
@@ -181,8 +179,7 @@ function compareVersion(remote: string, local: string): number {
 function resolveFullUrl(u: string): string {
   const s = String(u || '').trim()
   if (!s) return ''
-  if (/^https?:\/\//i.test(s)) return s
-  return `${SITE_ORIGIN}${s.startsWith('/') ? '' : '/'}${s}`
+  return /^https?:\/\//i.test(s) ? s : ''
 }
 
 function readCodexCachedModels(): DetectedModel[] {
@@ -1491,171 +1488,19 @@ async function checkCloudUpdates(orca: OrcaWorkerApi): Promise<UpdatesCheckResul
     await orca.storage.set(KNOWN_TARGETS_KEY, syncedAgentNames).catch(() => {})
   }
 
-  let remoteOk = true
-  let remoteErr = ''
-  // 网站自 2026-12-12 起改为「只引用 GitHub 仓库」：
-  //   zip_url / version 一律为空，真正的来源在 github_repo / github_branch / github_subpath / latest_sha。
-  // 因此这里必须按 github 字段判定来源与更新，不能再依赖 zip_url。
-  let remoteItems: {
-    slug: string
-    kind: 'skill' | 'plugin'
-    title: string
-    summary?: string
-    author_name?: string
-    version: string
-    zip_url: string
-    source_type?: string
-    github_repo?: string
-    github_branch?: string
-    github_subpath?: string
-    github_url?: string
-    latest_sha?: string
-  }[] = []
+  const remoteOk = true
+  const remoteErr = ''
 
-  try {
-    const resp = await fetch(`${SITE_ORIGIN}/rest/v1/rpc/hx_skills_list`, {
-      method: 'POST',
-      headers: { apikey: API_KEY, 'Content-Type': 'application/json' },
-      body: '{}',
-      signal: AbortSignal.timeout(5000)
-    })
-    if (resp.ok) {
-      const parsed = await resp.json()
-      if (Array.isArray(parsed)) remoteItems = parsed
-      else { remoteOk = false; remoteErr = 'bad_payload' }
-    } else {
-      remoteOk = false
-      remoteErr = `HTTP ${resp.status}`
-    }
-  } catch (err) {
-    remoteOk = false
-    remoteErr = err instanceof Error ? err.message : String(err)
-  }
-
-  let localMap = scanLocalSkills()
+  const localMap = scanLocalSkills()
   let pluginUpdate: UpdateItem | null = null
   const skillUpdates: UpdateItem[] = []
   const skillsCatalog: ManagedSkillItem[] = []
   const handledSlugs = new Set<string>()
-  let autoInstalledCore = false
+  const autoInstalledCore = false
 
-  // 1. 先处理网站 Skill 索引里的条目（现已全部指向 GitHub 仓库）
-  for (const it of remoteItems) {
-    const zipUrl = resolveFullUrl(it.zip_url)
-    if (it.kind === 'plugin' && it.slug === PLUGIN_SLUG) {
-      // 网站不再提供插件 ZIP 与版本号；插件更新改由 GitHub 仓库判定，见下方
-      // 「本机已装且记录了 githubRepo」的分支。此处保留旧 ZIP 通路以兼容历史数据。
-      if (zipUrl && compareVersion(it.version, LOCAL_PLUGIN_VERSION) > 0) {
-        pluginUpdate = {
-          slug: it.slug,
-          kind: 'plugin',
-          title: it.title,
-          localVersion: LOCAL_PLUGIN_VERSION,
-          remoteVersion: it.version,
-          zipUrl,
-          hasUpdate: true
-        }
-      }
-    } else if (it.kind === 'skill') {
-      // 网站只给 GitHub 引用时，来源以 github 字段为准；zip_url 可能为空。
-      const ghRepo = String(it.github_repo || '').trim()
-      // 过滤已废弃删除的旧合集仓库 zcq19991029/yeye-skills（必须放在 handledSlugs.add 之前，让本地新独立仓库由第二段正常扫描展示）
-      if (ghRepo.toLowerCase() === 'zcq19991029/yeye-skills') continue
-      handledSlugs.add(it.slug)
-      let loc = localMap.get(it.slug)
-      const ghSource = Boolean(ghRepo)
-      const srcType: 'github' | 'community' = ghSource ? 'github' : 'community'
-      // GitHub 引用没有语义化版本，用 latest_sha 当远端版本标识。
-      const remoteVer = it.version || (ghSource ? String(it.latest_sha || '') : '')
-
-      // 无感使用：首次安装本插件时，若本机尚未安装核心配套 Skill，后台静默全端安装
-      if (!loc && it.slug === CORE_SKILL_SLUG) {
-        const autoRes = await applySkillUpdate(it.slug, remoteVer, zipUrl, [], {
-          sourceType: srcType,
-          githubRepo: ghRepo || undefined,
-          remoteSha: String(it.latest_sha || '')
-        })
-        if (autoRes.ok) {
-          autoInstalledCore = true
-          localMap = scanLocalSkills()
-          loc = localMap.get(it.slug)
-        }
-      }
-
-      const presentIn = loc ? loc.presentIn : []
-      let covMask = 0
-      syncedAgentNames.forEach((n, idx) => {
-        if (presentIn.includes(n)) covMask |= (1 << idx)
-      })
-      const fullMask = (1 << syncedAgentNames.length) - 1
-      const hasMissing = Boolean(loc && covMask !== fullMask)
-      const localVer = loc ? loc.version : ''
-      // —— 是否有更新的判定 ——
-      // GitHub 来源没有语义化版本：远端是 commit sha，本地若退回 '1.0.0' 再去和 sha 比大小，
-      // 会被 norm() 拆成 [1,0,0] vs [6,8,0,...] 而永远判成"有待更新"（已实证的误报）。
-      // 因此 GitHub 来源优先比较 .source.json 记录的 sha；没有 sha 记录时才退回版本号比较。
-      const remoteSha = String(it.latest_sha || '').trim()
-      const localSha = loc ? String((loc as { localSha?: string }).localSha || '').trim() : ''
-      const localGhRepo = loc ? String((loc as { githubRepo?: string }).githubRepo || '').trim().toLowerCase() : ''
-      const migratedToIndependentRepo = Boolean(localGhRepo && (localGhRepo.includes('yeye-skill-') || (ghRepo && localGhRepo !== ghRepo.toLowerCase())))
-      let hasUpdate: boolean
-      if (migratedToIndependentRepo) {
-        // 本地已迁移到独立 Skill 仓库（如 zcq19991029/yeye-skill-*），跳过旧社区仓库比对，避免拉取已删除的旧仓库报 404
-        hasUpdate = false
-      } else if (ghSource && remoteSha && localSha) {
-        hasUpdate = remoteSha !== localSha
-      } else {
-        hasUpdate = Boolean(localVer && compareVersion(remoteVer, localVer) > 0)
-      }
-
-      if (hasUpdate) {
-        skillUpdates.push({
-          slug: it.slug,
-          kind: 'skill',
-          title: it.title,
-          localVersion: localVer,
-          remoteVersion: remoteVer,
-          zipUrl,
-          hasUpdate: true,
-          sourceType: srcType,
-          githubRepo: ghRepo || undefined,
-          remoteSha: String(it.latest_sha || '')
-        })
-      }
-
-      const daysAgo = loc && loc.lastUsedMs > 0
-        ? Math.max(0, Math.floor((Date.now() - loc.lastUsedMs) / 86_400_000))
-        : -1
-
-      const cls = classifySkillOrigin(it.slug, ghSource ? 'local' : 'community')
-      skillsCatalog.push({
-        slug: it.slug,
-        title: it.title,
-        desc: String(it.summary || '').replace(/\s+/g, ' ').trim().slice(0, 220),
-        source: ghSource ? 'github' : 'community',
-        sourceType: srcType,
-        originTag: ghSource ? 'user' : cls.originTag,
-        protected: cls.isProtected,
-        daysAgo,
-        githubRepo: ghRepo || undefined,
-        localVersion: localVer,
-        remoteVersion: remoteVer,
-        zipUrl,
-        covMask,
-        status: !loc
-          ? 'not_installed'
-          : hasUpdate
-            ? 'update_available'
-            : hasMissing
-              ? 'missing_targets'
-              : 'synced'
-      })
-    }
-  }
-
-  // 2. 再合并所有本机已安装的外部/GitHub Skill（全盘统筹 + GitHub 线上新版检测）
+  // 1. 扫描所有本机已安装的 Skill（全盘统筹 + GitHub 线上新版检测，不再拉取远端网站推荐索引）
   const fullMask = (1 << syncedAgentNames.length) - 1
-  const localEntries = Array.from(localMap.entries()).filter(([slug]) => !handledSlugs.has(slug))
+  const localEntries = Array.from(localMap.entries())
   const ghCandidates = localEntries.filter(([, loc]) => Boolean(loc.githubRepo))
   const ghCheckResults = new Map<string, { localSha: string; remoteSha: string; zipUrl: string }>()
 
