@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.17-0140'
+const LOCAL_PLUGIN_VERSION = '2026.12.17-0145'
 
 const ORCA_BUILTIN_SLUGS = new Set([
   'orca-cli',
@@ -2138,9 +2138,27 @@ async function applyPluginUpdate(
 
   try {
     // 1. GitHub / 商店等非 local-path 安装：直接调用原生 orca plugin update <pluginKey>，同仓库自动保留授权（approval: kept）
+    // 若旧安装未带 --ref main 导致被 pin 在固定 commit，自动用 --ref main 切换为跟踪 main 分支并更新
     if (!isLocalPathInstall) {
-      const updRes = await runShell(`${orcaBin} plugin update "${pluginKey}" --json`, 30_000)
-      const updParsed = parseJsonSafe<CliResp>(updRes.stdout) || parseJsonSafe<CliResp>(updRes.stderr)
+      let updRes = await runShell(`${orcaBin} plugin update "${pluginKey}" --json`, 30_000)
+      let updParsed = parseJsonSafe<CliResp>(updRes.stdout) || parseJsonSafe<CliResp>(updRes.stderr)
+      const rawOut = `${updRes.stdout}\n${updRes.stderr}`
+      const isPinned =
+        /is pinned/i.test(rawOut) ||
+        /pinned to commit/i.test(rawOut) ||
+        String(updParsed?.error?.code || '').toLowerCase().includes('pinned')
+      if (isPinned || !updParsed?.ok) {
+        const repoUrl = `https://github.com/zcq19991029/orca-${slug}`
+        const refRes = await runShell(`${orcaBin} plugin install "${repoUrl}" --ref main --json`, 30_000)
+        const refParsed = parseJsonSafe<CliResp>(refRes.stdout) || parseJsonSafe<CliResp>(refRes.stderr)
+        if (refParsed?.ok) {
+          updRes = refRes
+          updParsed = refParsed
+        } else if (refParsed?.error?.code === 'approval_required' || refParsed?.error?.code === 'approval_stale') {
+          updRes = refRes
+          updParsed = refParsed
+        }
+      }
       if (updParsed?.ok) {
         triggerReload(pluginKey)
         return { ok: true, installed: true, reloading: true }
