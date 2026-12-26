@@ -476,6 +476,10 @@
   }
 
   const SKILL_ZH_META = {
+    'yeye-mobile-emulator-verify': {
+      title: '手机模拟器验收',
+      hint: 'Android Chrome 真触控、横竖屏与物理截图目视验收'
+    },
     'orca-computer-use': {
       title: '后台操控桌面软件',
       hint: '后台驱动本机窗口/浏览器 GUI 操作，不抢键鼠'

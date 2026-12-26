@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.17-0145'
+const LOCAL_PLUGIN_VERSION = '2026.12.26-1542'
 
 const ORCA_BUILTIN_SLUGS = new Set([
   'orca-cli',
@@ -923,12 +923,28 @@ async function migrateLegacyPluginStorage(orca: OrcaWorkerApi, current: RawRouti
   }
 }
 
+// 仅在首次升级时补挂，之后尊重用户的改名、开关和卸载。
+async function mountMobileOnce(orca: OrcaWorkerApi, raw: RawRoutingCfg): Promise<RawRoutingCfg> {
+  if (raw.mobilePresetV1) return raw
+  const slug = 'yeye-mobile-emulator-verify'
+  const list = Array.isArray(raw.kickoffModes) ? [...raw.kickoffModes] : []
+  if (!list.some(m => m?.kind === 'skill' && String(m.skillSlug).trim() === slug)) {
+    let id = 'skill_mobile_verify'
+    while (list.some(m => m?.id === id)) id += '_'
+    list.push({ id, kind: 'skill', skillSlug: slug, title: '手机模拟器验收',
+      hint: 'Android Chrome 真触控、横竖屏与物理截图目视验收', enabled: true })
+  }
+  const next = { ...raw, kickoffModes: list, mobilePresetV1: true }
+  await orca.storage.set(STORAGE_KEY, next)
+  return next
+}
+
 async function loadConfig(orca: OrcaWorkerApi): Promise<RoutingConfig> {
   const env = await detectHostEnv()
   const savedRaw = await orca.storage.get(STORAGE_KEY)
   if (savedRaw && typeof savedRaw === 'object' && Array.isArray((savedRaw as RoutingConfig).roles)) {
     // 插件键被换过时，这里拿到的是新键的空存储——先尝试从旧键目录补一次
-    const raw = await migrateLegacyPluginStorage(orca, savedRaw as RawRoutingCfg)
+    const raw = await mountMobileOnce(orca, await migrateLegacyPluginStorage(orca, savedRaw as RawRoutingCfg))
     const kickoffModes = normalizeKickoffModes(raw.kickoffModes, raw.deepBrief)
     const deepBrief = kickoffModes.some((m) => m.id === DEFAULT_DEEP_ASK_ID && m.enabled)
     return {
@@ -942,7 +958,7 @@ async function loadConfig(orca: OrcaWorkerApi): Promise<RoutingConfig> {
   const base = (await makeAdaptiveDefault()) as unknown as RawRoutingCfg
   base.kickoffModes = []
   base.deepBrief = false
-  const raw = await migrateLegacyPluginStorage(orca, base)
+  const raw = await mountMobileOnce(orca, await migrateLegacyPluginStorage(orca, base))
   const kickoffModes = normalizeKickoffModes(raw.kickoffModes, raw.deepBrief)
   await orca.storage.set(STORAGE_KEY, { ...raw, kickoffModes })
   return {
@@ -2406,6 +2422,7 @@ function pruneDisabledTargetDirs(disabledNames: string[]): { ok: boolean; remove
       ? String((prevRaw as RawRoutingCfg).storageMigratedFrom || '').trim()
       : ''
     const payload: RawRoutingCfg = prevMark ? { ...next, storageMigratedFrom: prevMark } : next
+    payload.mobilePresetV1 = true
     await orca.storage.set(STORAGE_KEY, payload)
     orca.panels.post('routing.changed', next)
     return JSON.parse(JSON.stringify(next))
