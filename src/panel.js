@@ -6,7 +6,9 @@
     { id: 'dsh', name: 'DeepSeek Harness', isDefault: false }
   ];
   const EFFORT_LABELS = {
-    off: 'off（关闭）',
+    off: 'off（无思考）',
+    disabled: 'disabled（无思考）',
+    minimal: 'minimal（极简）',
     low: 'low（轻量）',
     medium: 'medium（中等）',
     high: 'high（高强度）',
@@ -14,7 +16,7 @@
     max: 'max（最高）',
     ultra: 'ultra（极致）'
   };
-  const DEFAULT_EFFORTS = ['low', 'medium', 'high', 'xhigh'];
+  const DEFAULT_EFFORTS = ['off', 'low', 'medium', 'high', 'xhigh'];
 
   const state = {
     activeTab: 'dispatch',
@@ -27,9 +29,10 @@
     localSkillMap: {},
     dirty: false,
     confirmReset: false,
-    env: { agents: [], modelsByAgent: {}, detectedAt: '' },
+    env: { agents: [], modelsByAgent: {}, modelUnsupportedAgents: [], detectedAt: '' },
     lastUpd: null,
     skillFilter: 'all',
+    skillToolFilter: 'all',
     skillQuery: '',
     customRoles: new Set(),
     expandedRoles: new Set()
@@ -57,6 +60,11 @@
     if (a.includes('claude')) return 'agent-claude';
     if (a.includes('codex')) return 'agent-codex';
     if (a.includes('opencode')) return 'agent-opencode';
+    if (a.includes('codebuddy')) return 'agent-codebuddy';
+    if (a === 'dsh' || a.includes('deepseek')) return 'agent-deepseek';
+    if (a.includes('trae')) return 'agent-trae';
+    if (a.includes('copilot')) return 'agent-copilot';
+    if (a.includes('kimi')) return 'agent-kimi';
     return 'agent-other';
   }
 
@@ -182,7 +190,7 @@
     '每次只问我一个问题，挖出我没说的：我怎么做决定、从哪拿信息、怎么检查结果；',
     '如果我表达不清，先给我 8-12 个这个领域专家会用的专业词，再用专业语言重写需求；',
     '让任务更深而不是更大，说出顶级专家会做而我没问的事，该看的一手材料、具体方法工具、能证明结果正确的客观证据；',
-    '所有结论都要实证，给我可以检验的证据，而不是只说“已完成”。'
+    '所有结论都要实证，给我可以检验的证据，而不是只说“已完成”；未实测的项必须显式标注 [未验证]。'
   ];
 
   function ensureKickoffModes(raw, legacyDeepBrief) {
@@ -290,7 +298,7 @@
         const rules = pv.type === 'list' ? pv.lines : DEEP_ASK_RULES;
         lines.push(
           '$orca-deep-ask',
-          '【开局硬门控：先完整执行 $orca-deep-ask 六条铁律，在获得我明确确认前，严禁写代码、严禁建 Run 或启动任何子代理】',
+          '【开局硬门控：先完整执行 $orca-deep-ask 六条铁律，在获得我明确确认前，严禁写代码、严禁建 Run 或启动任何子代理（若我明确说“直接做”则跳过门控）】',
           ...rules.map((rule, i) => `${i + 1}. ${rule}`)
         );
       } else if (m.kind === 'skill' && m.skillSlug) {
@@ -375,12 +383,15 @@
         const isExpanded = state.expandedRoles.has(r.id);
 
         const agentOpts = getAgentOptions(r.agent);
+        const isModelUnsupported =
+          Array.isArray(state.env.modelUnsupportedAgents) &&
+          state.env.modelUnsupportedAgents.includes(r.agent);
         const modelOpts = getModelOptions(r.agent);
         const isKnownModel = modelOpts.some((o) => o.value === r.model && o.value !== '__custom__');
-        const showCustom = state.customRoles.has(r.id) || !isKnownModel;
+        const showCustom = !isModelUnsupported && (state.customRoles.has(r.id) || !isKnownModel);
         const selectedModelOpt = showCustom ? '__custom__' : r.model;
         const effortOpts = getEffortOptions(r.agent, r.model);
-        const brief = formatRoleBrief(r);
+        const brief = isModelUnsupported && !r.model ? '该 Agent 不支持启动时指定模型' : formatRoleBrief(r);
 
         return (
           `<article class="role-card lg-glass${isOn ? '' : ' paused'}${isExpanded ? ' expanded' : ''}" data-role="${esc(r.id)}">` +
@@ -414,9 +425,11 @@
                   `</div>` +
                   `<div class="field">` +
                     `<label>模型</label>` +
-                    `<select class="role-select" data-field="modelPreset" data-id="${esc(r.id)}" ${isOn ? '' : 'disabled'}>` +
-                      modelOpts.map((o) => `<option value="${esc(o.value)}" ${o.value === selectedModelOpt ? 'selected' : ''}>${esc(o.label)}</option>`).join('') +
-                    `</select>` +
+                    (isModelUnsupported
+                      ? `<input class="role-input" type="text" value="该 Agent 不支持启动时指定模型" disabled>`
+                      : `<select class="role-select" data-field="modelPreset" data-id="${esc(r.id)}" ${isOn ? '' : 'disabled'}>` +
+                          modelOpts.map((o) => `<option value="${esc(o.value)}" ${o.value === selectedModelOpt ? 'selected' : ''}>${esc(o.label)}</option>`).join('') +
+                        `</select>`) +
                   `</div>` +
                   (showCustom
                     ? `<div class="field">` +
@@ -485,8 +498,8 @@
       hint: '后台驱动本机窗口/浏览器 GUI 操作，不抢键鼠'
     },
     'yeye-e2e-verify': {
-      title: '三角色真实验收',
-      hint: '开发者/教师/双学生线上闭环验收与同班隔离'
+      title: '全角色真实验收',
+      hint: '5 级角色 6 专用号（devtest/admintest/ceshi/2026990001&2026990002/othertest）线上闭环与越权验收'
     }
   };
 
@@ -501,6 +514,10 @@
   function kickoffItemHtml(m, opts) {
     // showSwitch=false 用于「挂载提示词」：提示词不被任何批量指令消费，开关没有意义，故不渲染
     const showSwitch = !opts || opts.showSwitch !== false;
+    const showDragHandle = !!(opts && opts.draggable) && (m.kind === 'skill' || m.kind === 'builtin');
+    const dragHandleHtml = showDragHandle
+      ? `<button type="button" class="kickoff-drag-handle" data-kdrag="${esc(m.id)}" title="拖动排序" aria-label="拖动排序">⠿</button>`
+      : '';
     const tagHtml = m.kind === 'builtin'
       ? `<span class="kickoff-tag tag-skill">$orca-deep-ask</span>`
       : m.kind === 'skill'
@@ -518,7 +535,8 @@
         `</label>`
       : '';
     return (
-      `<div class="kickoff-item${showSwitch && m.enabled ? ' is-on' : ''}" data-kid="${esc(m.id)}">` +
+      `<div class="kickoff-item${showSwitch && m.enabled ? ' is-on' : ''}${showDragHandle ? ' is-sortable' : ''}" data-kid="${esc(m.id)}" data-kind="${esc(m.kind || '')}">` +
+        dragHandleHtml +
         `<div class="kickoff-copy">` +
           `<div class="kickoff-title-row">` +
             `<span class="kickoff-title" data-ktitle="${esc(m.id)}" title="双击修改显示名称">${esc(m.title)}</span>` +
@@ -561,7 +579,7 @@
     if (skillBox) {
       const skills = modesByKind('skill');
       skillBox.innerHTML = skills.length
-        ? skills.map((m) => kickoffItemHtml(m, { showSwitch: true })).join('')
+        ? skills.map((m) => kickoffItemHtml(m, { showSwitch: true, draggable: true })).join('')
         : '<p class="zone-empty-tip">还没有挂载 Skill。点「挂载 Skills」从本机已安装的 Skill 里挑一个。</p>';
     }
     syncUseSkillsBtn();
@@ -1223,6 +1241,91 @@
       });
       inp.addEventListener('blur', () => commit(true));
     });
+
+    // Skill 卡片拖动排序：仅重排 kind==='skill' 的项，其他 kind 位置与顺序保持不变
+    (function initSkillDragSort() {
+      const hub = $('dispatchHub');
+      const list = $('skillMountList');
+      if (!hub || !list) return;
+      let dragId = null;
+      let pointerId = null;
+      let draggingCard = null;
+      let targetCard = null;
+      let placeAfter = false;
+
+      const clearTarget = () => {
+        if (targetCard) targetCard.classList.remove('drop-before', 'drop-after');
+        targetCard = null;
+        placeAfter = false;
+      };
+      const applySkillOrder = (fromId, toId, after) => {
+        const skills = state.kickoffModes.filter((m) => m && (m.kind === 'skill' || m.kind === 'builtin'));
+        const fromIdx = skills.findIndex((m) => m.id === fromId);
+        if (fromIdx < 0) return false;
+        const next = skills.filter((m) => m.id !== fromId);
+        const toIdx = next.findIndex((m) => m.id === toId);
+        if (toIdx < 0) return false;
+        next.splice(toIdx + (after ? 1 : 0), 0, skills[fromIdx]);
+        if (next.every((m, i) => m.id === skills[i].id)) return false;
+        let cursor = 0;
+        state.kickoffModes = state.kickoffModes.map((m) => ((m && (m.kind === 'skill' || m.kind === 'builtin')) ? next[cursor++] : m));
+        return true;
+      };
+      const onMove = (e) => {
+        if (pointerId !== null && e.pointerId !== pointerId) return;
+        if (e.cancelable) e.preventDefault();
+        const el = document.elementFromPoint(e.clientX, e.clientY);
+        const card = el && el.closest ? el.closest('.kickoff-item.is-sortable') : null;
+        if (!card || !list.contains(card) || card.dataset.kid === dragId) return;
+        const rect = card.getBoundingClientRect();
+        const after = e.clientY > rect.top + rect.height / 2;
+        if (targetCard === card && placeAfter === after) return;
+        clearTarget();
+        targetCard = card;
+        placeAfter = after;
+        card.classList.add(after ? 'drop-after' : 'drop-before');
+      };
+      const cleanup = () => {
+        document.removeEventListener('pointermove', onMove);
+        document.removeEventListener('pointerup', onUp);
+        document.removeEventListener('pointercancel', onCancel);
+        clearTarget();
+        if (draggingCard) draggingCard.classList.remove('is-dragging');
+        draggingCard = null;
+        dragId = null;
+        pointerId = null;
+      };
+      const onUp = (e) => {
+        if (pointerId !== null && e.pointerId !== pointerId) return;
+        const fromId = dragId;
+        const toId = targetCard ? targetCard.dataset.kid : '';
+        const after = placeAfter;
+        cleanup();
+        if (fromId && toId && applySkillOrder(fromId, toId, after)) {
+          state.dirty = true;
+          renderKickoffModes();
+          renderSkillPicker();
+          scheduleAutoSave();
+        }
+      };
+      const onCancel = () => cleanup();
+
+      hub.addEventListener('pointerdown', (e) => {
+        const handle = e.target.closest ? e.target.closest('.kickoff-drag-handle') : null;
+        if (!handle || !list.contains(handle)) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        const card = handle.closest('.kickoff-item.is-sortable');
+        if (!card || !card.dataset.kid) return;
+        e.preventDefault();
+        dragId = card.dataset.kid;
+        pointerId = e.pointerId;
+        draggingCard = card;
+        card.classList.add('is-dragging');
+        document.addEventListener('pointermove', onMove, { passive: false });
+        document.addEventListener('pointerup', onUp);
+        document.addEventListener('pointercancel', onCancel);
+      });
+    })();
   }
 
   /* 悬停 1000ms Hover Intent + Viewport Collision Clamping 完整提示词预览浮层 */
@@ -1352,7 +1455,7 @@
       const lines = [];
       for (const m of on) {
         if (m.kind === 'builtin' && m.skillSlug === 'orca-deep-ask') {
-          lines.push('$orca-deep-ask', '【开局硬门控：先完整执行 $orca-deep-ask 六条铁律，未获确认前不写代码、不改文件、不启动子代理】');
+          lines.push('$orca-deep-ask', '【开局硬门控：先完整执行 $orca-deep-ask 六条铁律，未获确认前不写代码、不改文件、不启动子代理（若我明确说“直接做”则跳过门控）】');
           lines.push(...DEEP_ASK_RULES.map((r, i) => `${i + 1}. ${r}`));
         } else if (m.kind === 'skill' && m.skillSlug) {
           const live = state.localSkillMap[m.skillSlug];
@@ -1666,6 +1769,15 @@
     renderStore(state.lastUpd);
   });
 
+  if ($('skillToolFilterRow')) {
+    $('skillToolFilterRow').addEventListener('click', (e) => {
+      const b = e.target.closest('button[data-tf]');
+      if (!b) return;
+      state.skillToolFilter = b.getAttribute('data-tf') || 'all';
+      renderStore(state.lastUpd);
+    });
+  }
+
   $('radarPills').addEventListener('click', async (e) => {
     const btn = e.target.closest('button[data-toggle-target]');
     if (!btn) return;
@@ -1708,6 +1820,88 @@
       btn.disabled = false;
     }
   });
+
+  function renderResidualSkills(res) {
+    const list = $('residualList');
+    const sum = $('residualSummary');
+    if (!list || !sum) return;
+    if (!res || !res.ok) {
+      sum.textContent = '未纳管目录扫描失败：' + ((res && res.error) || '未知错误');
+      list.hidden = true;
+      list.innerHTML = '';
+      return;
+    }
+    const dirs = Array.isArray(res.dirs) ? res.dirs : [];
+    if (!dirs.length) {
+      sum.textContent = '未发现未纳管的 Skill 目录';
+      list.hidden = true;
+      list.innerHTML = '';
+      return;
+    }
+    const total = dirs.reduce((n, d) => n + (Array.isArray(d.skills) ? d.skills.length : 0), 0);
+    sum.textContent = `发现 ${dirs.length} 处未纳管 Skill 目录（共 ${total} 个 Skill），请确认来源后逐个清理`;
+    list.hidden = false;
+    list.innerHTML = dirs.map((d) => (
+      `<div class="residual-item">` +
+        `<div class="residual-info">` +
+          `<div class="residual-path" title="${esc(d.dir)}">${esc(d.display || d.dir)}</div>` +
+          `<div class="residual-skills">${esc((d.skills || []).join('、'))}</div>` +
+        `</div>` +
+        `<button type="button" class="btn btn-sm btn-ghost" data-orig-label="清理此目录" data-residual-clean="${esc(d.dir)}"><span class="btn-label">清理此目录</span></button>` +
+      `</div>`
+    )).join('');
+  }
+
+  if ($('residualScanBtn')) {
+    $('residualScanBtn').addEventListener('click', async () => {
+      const btn = $('residualScanBtn');
+      btn.disabled = true;
+      const lbl = btn.querySelector('.btn-label');
+      if (lbl) lbl.textContent = '扫描中…';
+      try {
+        const res = await orcaApi.plugin.request('updates.scanResidualSkills');
+        renderResidualSkills(res);
+        if (res && res.ok) flashButton(btn, res.dirs && res.dirs.length ? `发现 ${res.dirs.length} 处` : '无残留 ✓', res.dirs && res.dirs.length ? 'state-ok' : 'state-ok');
+        else flashButton(btn, '扫描失败', 'state-danger');
+      } catch {
+        flashButton(btn, '扫描失败', 'state-danger');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
+  if ($('residualList')) {
+    $('residualList').addEventListener('click', async (e) => {
+      const btn = e.target.closest('button[data-residual-clean]');
+      if (!btn) return;
+      const dir = btn.getAttribute('data-residual-clean') || '';
+      if (!dir) return;
+      if (btn.dataset.confirmDel !== '1') {
+        btn.dataset.confirmDel = '1';
+        flashButton(btn, '再点确认清理', 'state-danger');
+        setTimeout(() => { delete btn.dataset.confirmDel; }, 2500);
+        return;
+      }
+      delete btn.dataset.confirmDel;
+      btn.disabled = true;
+      const lbl = btn.querySelector('.btn-label');
+      if (lbl) lbl.textContent = '清理中…';
+      try {
+        const res = await orcaApi.plugin.request('updates.cleanResidualSkills', { dirs: [dir] });
+        if (res && res.ok) {
+          flashButton(btn, `已清理 ${res.removedSkills || 0} 个 ✓`, 'state-ok');
+          const again = await orcaApi.plugin.request('updates.scanResidualSkills').catch(() => null);
+          if (again) renderResidualSkills(again);
+        } else {
+          flashButton(btn, '清理失败', 'state-danger');
+        }
+      } catch {
+        flashButton(btn, '清理失败', 'state-danger');
+      } finally {
+        btn.disabled = false;
+      }
+    });
+  }
 
   $('rescanSkillsBtn').addEventListener('click', async () => {
     const btn = $('rescanSkillsBtn');
@@ -1865,6 +2059,36 @@
     // 「GitHub 索引」= 网站收录、指向 GitHub 仓库的条目（网站已不含 ZIP，只有引用）
     if ($('sfComm')) $('sfComm').textContent = String(catalog.filter((x) => x.originTag === 'community' || x.source === 'community').length);
 
+    const toolCounts = new Map();
+    for (const x of catalog) {
+      const t = x.toolTag || '通用';
+      toolCounts.set(t, (toolCounts.get(t) || 0) + 1);
+    }
+    const toolOrder = ['HyperFrames', 'Orca', 'Codex', 'Antigravity', '浏览器', '教学课件', '前端 UI', '刷题站', '通用'];
+    const toolKeys = Array.from(toolCounts.keys()).sort((a, b) => {
+      const ia = toolOrder.indexOf(a);
+      const ib = toolOrder.indexOf(b);
+      if (ia !== -1 && ib !== -1) return ia - ib;
+      if (ia !== -1) return -1;
+      if (ib !== -1) return 1;
+      return a.localeCompare(b, 'zh-CN');
+    });
+    if (state.skillToolFilter !== 'all' && !toolCounts.has(state.skillToolFilter)) {
+      state.skillToolFilter = 'all';
+    }
+    const toolFilterRow = $('skillToolFilterRow');
+    if (toolFilterRow) {
+      if (toolKeys.length > 1) {
+        toolFilterRow.hidden = false;
+        toolFilterRow.innerHTML =
+          `<button type="button" class="filter-pill${state.skillToolFilter === 'all' ? ' active' : ''}" data-tf="all">全部工具 <b>${catalog.length}</b></button>` +
+          toolKeys.map((t) => `<button type="button" class="filter-pill${state.skillToolFilter === t ? ' active' : ''}" data-tf="${esc(t)}">${esc(t)} <b>${toolCounts.get(t)}</b></button>`).join('');
+      } else {
+        toolFilterRow.hidden = true;
+        toolFilterRow.innerHTML = '';
+      }
+    }
+
     const kw = state.skillQuery.trim().toLowerCase();
     const filtered = catalog.filter((it) => {
       if (state.skillFilter === 'updatable' && it.status !== 'update_available') return false;
@@ -1874,8 +2098,9 @@
       if (state.skillFilter === 'stale' && (it.protected || typeof it.daysAgo !== 'number' || it.daysAgo < 14)) return false;
       if (state.skillFilter === 'github' && it.sourceType !== 'github') return false;
       if (state.skillFilter === 'community' && !(it.originTag === 'community' || it.source === 'community')) return false;
+      if (state.skillToolFilter !== 'all' && (it.toolTag || '通用') !== state.skillToolFilter) return false;
       if (!kw) return true;
-      return `${it.slug} ${it.title} ${it.desc || ''}`.toLowerCase().includes(kw);
+      return `${it.slug} ${it.title} ${it.desc || ''} ${it.origDesc || ''} ${it.toolTag || ''}`.toLowerCase().includes(kw);
     });
     if (state.skillFilter === 'stale') {
       filtered.sort((a, b) => (b.daysAgo || 0) - (a.daysAgo || 0));
@@ -1915,9 +2140,26 @@
       return '<span class="src-tag user" title="非 GitHub 源的本地/第三方导入 Skill，可放心卸载">第三方</span>';
     }
 
+    function renderToolBadge(it) {
+      const tool = String(it.toolTag || '').trim();
+      if (!tool) return '';
+      const clsMap = {
+        HyperFrames: 'tool-hyperframes',
+        Orca: 'tool-orca',
+        Codex: 'tool-codex',
+        Antigravity: 'tool-antigravity',
+        浏览器: 'tool-browser',
+        教学课件: 'tool-teach',
+        '前端 UI': 'tool-ui'
+      };
+      const cls = clsMap[tool] || 'tool-common';
+      return `<span class="tool-tag ${cls}" title="所属工具：${esc(tool)}">${esc(tool)}</span>`;
+    }
+
     listEl.innerHTML = filtered
       .map((it) => {
         const srcBadge = renderOriginBadge(it);
+        const toolBadge = renderToolBadge(it);
 
         const presentIn = [];
         const missingIn = [];
@@ -1993,16 +2235,18 @@
         if (usedHtml) metaParts.push(usedHtml);
         const metaHtml = metaParts.length ? `<span class="store-meta">${metaParts.join(' · ')}</span>` : '';
 
-        const needTip = it.desc && it.desc.length > 38;
+        const hasOrig = Boolean(it.origDesc && it.origDesc !== it.desc);
+        const needTip = (it.desc && it.desc.length > 38) || hasOrig;
+        const origHtml = hasOrig ? `<span class="desc-orig-line">原文：${esc(it.origDesc)}</span>` : '';
         const descHtml = it.desc
-          ? `<div class="desc-wrap"><p class="store-desc">${esc(it.desc)}</p>${needTip ? `<span class="desc-full-bubble" role="tooltip">${esc(it.desc)}</span>` : ''}</div>`
+          ? `<div class="desc-wrap"><p class="store-desc">${esc(it.desc)}</p>${needTip ? `<span class="desc-full-bubble" role="tooltip">${esc(it.desc)}${origHtml}</span>` : ''}</div>`
           : '';
 
         return (
           `<article class="store-card lg-glass">` +
             `<div class="store-top">` +
               `<div class="store-info">` +
-                `<div class="store-title-row"><span class="store-name">${esc(it.title)}</span>${srcBadge}</div>` +
+                `<div class="store-title-row"><span class="store-name">${esc(it.title)}</span>${toolBadge}${srcBadge}</div>` +
                 metaHtml +
               `</div>` +
               `<div class="store-ops">${opsHtml}</div>` +
@@ -2359,16 +2603,50 @@ try {
   const $ = (id) => document.getElementById(id);
   const orcaApi = window.orca;
   const RULES_STORAGE_KEY = 'yeye_rules_v1';
+  const RULE_NAME_SUFFIX_RE = /[\s·•・]+(?:项目规则|总规则)\s*$/;
   let ruleFilter = 'all';
   let editingRuleId = null;
   let rulesCache = null;
+
+  function cleanRuleName(name) {
+    const raw = String(name == null ? '' : name).trim();
+    const cleaned = raw.replace(RULE_NAME_SUFFIX_RE, '').trim();
+    return cleaned || raw;
+  }
+
+  function normalizeRuleNames(list) {
+    let changed = false;
+    const rules = (Array.isArray(list) ? list : []).map((r) => {
+      if (!r || typeof r !== 'object') return r;
+      const clean = cleanRuleName(r.name);
+      if (clean !== r.name) {
+        changed = true;
+        return { ...r, name: clean };
+      }
+      return r;
+    });
+    return { rules, changed };
+  }
+
+  function compareRuleNames(a, b) {
+    const an = cleanRuleName(a && a.name) || '未命名规则';
+    const bn = cleanRuleName(b && b.name) || '未命名规则';
+    return an.localeCompare(bn, 'zh-CN', { numeric: true, sensitivity: 'base' });
+  }
 
   function loadRules() {
     if (Array.isArray(rulesCache)) return rulesCache;
     try {
       const raw = localStorage.getItem(RULES_STORAGE_KEY);
       const arr = raw ? JSON.parse(raw) : [];
-      rulesCache = Array.isArray(arr) ? arr : [];
+      const normalized = normalizeRuleNames(arr);
+      rulesCache = normalized.rules;
+      if (normalized.changed) {
+        try { localStorage.setItem(RULES_STORAGE_KEY, JSON.stringify(rulesCache)); } catch {}
+        try {
+          if (orcaApi && orcaApi.plugin) orcaApi.plugin.request('rules.save', { rules: rulesCache }).catch(() => {});
+        } catch { /* ignore */ }
+      }
       return rulesCache;
     } catch {
       rulesCache = [];
@@ -2377,7 +2655,7 @@ try {
   }
 
   function saveRules(rules) {
-    rulesCache = Array.isArray(rules) ? rules : [];
+    rulesCache = normalizeRuleNames(rules).rules;
     try {
       localStorage.setItem(RULES_STORAGE_KEY, JSON.stringify(rulesCache));
     } catch { /* ignore */ }
@@ -2391,8 +2669,13 @@ try {
       if (!orcaApi || !orcaApi.plugin) return;
       const res = await orcaApi.plugin.request('rules.load', {});
       if (res && res.ok && Array.isArray(res.rules)) {
-        rulesCache = res.rules;
-        try { localStorage.setItem(RULES_STORAGE_KEY, JSON.stringify(rulesCache)); } catch {}
+        const normalized = normalizeRuleNames(res.rules);
+        if (normalized.changed) {
+          saveRules(normalized.rules);
+        } else {
+          rulesCache = normalized.rules;
+          try { localStorage.setItem(RULES_STORAGE_KEY, JSON.stringify(rulesCache)); } catch {}
+        }
         renderRules();
       } else {
         const emptyEl = $('ruleEmptyTip');
@@ -2414,13 +2697,13 @@ try {
     const rules = loadRules().filter((r) => r && r.enabled && r.content && r.content.trim());
     if (!rules.length) return '';
     const ordered = [
-      ...rules.filter((r) => r.scope === 'global'),
-      ...rules.filter((r) => r.scope !== 'global')
+      ...rules.filter((r) => r.scope === 'global').sort(compareRuleNames),
+      ...rules.filter((r) => r.scope !== 'global').sort(compareRuleNames)
     ];
     return ordered.map((r) => {
       const tag = r.scope === 'global' ? '总规则' : '项目规则';
       const loc = r.folder ? `（${r.folder}）` : '';
-      return `【${tag}：${r.name || '未命名规则'}${loc}】\n${r.content.trim()}`;
+      return `【${tag}：${cleanRuleName(r.name) || '未命名规则'}${loc}】\n${r.content.trim()}`;
     }).join('\n\n');
   }
 
@@ -2435,7 +2718,8 @@ try {
     const emptyEl = $('ruleEmptyTip');
     if (!listEl || !emptyEl) return;
     const allRules = loadRules();
-    const filtered = ruleFilter === 'all' ? allRules : allRules.filter((r) => r.scope === ruleFilter);
+    const sourceRules = ruleFilter === 'all' ? allRules : allRules.filter((r) => r.scope === ruleFilter);
+    const filtered = sourceRules.slice().sort(compareRuleNames);
     emptyEl.hidden = filtered.length > 0;
     listEl.innerHTML = '';
 
@@ -2444,13 +2728,14 @@ try {
       card.className = 'rule-card-compact';
       const scopeLabel = rule.scope === 'global' ? '总规则' : '项目规则';
       const scopeCls = rule.scope === 'global' ? 'scope-global' : 'scope-project';
+      const ruleName = cleanRuleName(rule.name) || '未命名规则';
       const preview = String(rule.content || '').replace(/\s+/g, ' ').trim().slice(0, 160);
-      card.title = `${rule.name || '未命名规则'}${rule.folder ? ' · ' + rule.folder : ''}\n${preview || '（空内容）'}`;
+      card.title = `${ruleName}${rule.folder ? ' · ' + rule.folder : ''}\n${preview || '（空内容）'}`;
       card.innerHTML = `
         <div class="rule-card-info">
           <div class="rule-card-top">
             <span class="rule-scope-badge ${scopeCls}">${scopeLabel}</span>
-            <span class="rule-card-name">${escapeRuleHtml(rule.name || '未命名规则')}</span>
+            <span class="rule-card-name">${escapeRuleHtml(ruleName)}</span>
           </div>
           ${rule.folder ? `<div class="rule-card-folder">📁 ${escapeRuleHtml(rule.folder)}</div>` : ''}
         </div>
@@ -2473,7 +2758,7 @@ try {
     if (!bd) return;
     editingRuleId = rule ? rule.id : null;
     $('ruleModalTitle').textContent = rule ? '编辑规则' : '新建规则';
-    $('ruleNameInput').value = rule ? (rule.name || '') : '';
+    $('ruleNameInput').value = rule ? cleanRuleName(rule.name || '') : '';
     $('ruleScopeSelect').value = rule ? (rule.scope || 'project') : 'project';
     if ($('ruleFolderInput')) $('ruleFolderInput').value = rule ? (rule.folder || '') : '';
     $('ruleContentInput').value = rule ? (rule.content || '') : '';
@@ -2493,8 +2778,8 @@ try {
     const rules = loadRules();
     for (const file of files) {
       const content = await file.text();
-      const baseName = file.name.replace(/\.(md|markdown|txt)$/i, '');
-      const existing = rules.find((r) => r && r.name === baseName);
+      const baseName = cleanRuleName(file.name.replace(/\.(md|markdown|txt)$/i, ''));
+      const existing = rules.find((r) => r && cleanRuleName(r.name) === baseName);
       if (existing) {
         existing.content = content;
         existing.updatedAt = Date.now();
@@ -2584,7 +2869,7 @@ try {
   if ($('ruleModalCancel')) $('ruleModalCancel').addEventListener('click', closeRuleModal);
   if ($('ruleModalSave')) {
     $('ruleModalSave').addEventListener('click', () => {
-      const name = ($('ruleNameInput').value || '').trim() || '未命名规则';
+      const name = cleanRuleName(($('ruleNameInput').value || '').trim()) || '未命名规则';
       const scope = $('ruleScopeSelect').value === 'global' ? 'global' : 'project';
       const folder = $('ruleFolderInput') ? ($('ruleFolderInput').value || '').trim() : '';
       const content = $('ruleContentInput').value || '';
@@ -2620,7 +2905,7 @@ try {
     const text = await file.text();
     if ($('ruleContentInput')) $('ruleContentInput').value = text;
     if ($('ruleNameInput') && !$('ruleNameInput').value.trim()) {
-      $('ruleNameInput').value = String(file.name || '').replace(/\.(md|markdown|txt)$/i, '').trim();
+      $('ruleNameInput').value = cleanRuleName(String(file.name || '').replace(/\.(md|markdown|txt)$/i, ''));
     }
   }
   if ($('ruleModalImportBtn') && $('ruleModalFileInput')) {

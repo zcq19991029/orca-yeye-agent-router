@@ -21,7 +21,145 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.26-1542'
+const LOCAL_PLUGIN_VERSION = '2026.12.26-1855'
+
+const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
+  // HyperFrames 官方 10 个视频创作 Skills
+  hyperframes: {
+    zhDesc: '核心视频编排与分镜：用 HTML 渲染生成视频，涵盖发布片、科普动画、竖屏短片、片头字幕与叠层规范。',
+    tool: 'HyperFrames'
+  },
+  'hyperframes-cli': {
+    zhDesc: 'HyperFrames CLI 命令行工具：脚手架初始化、逐帧检查、编辑时间线、实时预览、渲染导出与分享项目历史。',
+    tool: 'HyperFrames'
+  },
+  'hyperframes-registry': {
+    zhDesc: '官方动效组件库：内置约 450 个可编辑预设模块（转场、叠层、标题、动态字体、图表、地图、3D 与运镜）。',
+    tool: 'HyperFrames'
+  },
+  'media-use': {
+    zhDesc: '配乐、音效、配音与素材处理：生成或获取音乐/音效/图片/图标/数字人视频，并完成混音与调色。',
+    tool: 'HyperFrames'
+  },
+  'reverse-any-video': {
+    zhDesc: '反推与复刻参考视频：将任意视频文件逐帧对照拆解，重建为可编辑的 HyperFrames 工程。',
+    tool: 'HyperFrames'
+  },
+  'style-sampling': {
+    zhDesc: '视频风格采样：按既定爆款风格（拼贴科普、财经解说、3D 品牌、3D 罪案等）制作新一集视频。',
+    tool: 'HyperFrames'
+  },
+  slideshow: {
+    zhDesc: '演示文稿与幻灯片视频：制作可现场演示的幻灯片，支持分步揭示、分支热点与演讲者备注模式。',
+    tool: 'HyperFrames'
+  },
+  figma: {
+    zhDesc: '导入 Figma 设计稿：将 Figma 设计资源、品牌规范、组件与分镜状态引入 HyperFrames 视频制作。',
+    tool: 'HyperFrames'
+  },
+  'remotion-to-hyperframes': {
+    zhDesc: 'Remotion 与动画工程迁移：将 Remotion、Motion Canvas、Lottie、Three.js、AE 等工程迁移到 HyperFrames 并逐帧校验。',
+    tool: 'HyperFrames'
+  },
+  'agent-wrapped': {
+    zhDesc: '年度/总结类视频模板：根据本地 Agent 历史、记忆或笔记生成可编辑的个人年度回顾 3D 视频。',
+    tool: 'HyperFrames'
+  },
+  // 浏览器与站点发布
+  'ego-browser': {
+    zhDesc: '默认浏览器自动化助手（ego-lite）：打开网页、填表点击、截图、复用登录态并完成 QA 与 Bug 排查。',
+    tool: '浏览器'
+  },
+  'quiz-pages-release': {
+    zhDesc: '本地刷题 GitHub Pages 静态站发布助手：校准本地时间戳、缓存版本号、部署检查与可见版本校验。',
+    tool: '刷题站'
+  },
+  // Orca 生态与内置
+  'orca-cli': {
+    zhDesc: 'Orca 命令行工具：操作工作树、文件夹上下文、终端、自动化任务、工作区评论及 Orca 内置浏览器。',
+    tool: 'Orca'
+  },
+  'orca-computer-use': {
+    zhDesc: 'Orca 后台桌面 GUI 自动化：在后台通过无障碍树、点击、输入与截图驱动原生应用及外部浏览器窗口。',
+    tool: 'Orca'
+  },
+  'orca-per-workspace-env': {
+    zhDesc: 'Orca 单工作区环境配方管理：配置、调试或校验按需创建的云沙盒、VM、SSH 或本地容器环境。',
+    tool: 'Orca'
+  },
+  orchestration: {
+    zhDesc: 'Orca 多 Agent 编排与并行派活：拆分任务给独立 Orca Worker 或指定模型并行执行并回收结果。',
+    tool: 'Orca'
+  },
+  'orca-deep-ask': { tool: 'Orca' },
+  'orca-supervised-orchestration': { tool: 'Orca' },
+  'yeye-plugin-dev': { tool: 'Orca' },
+  'yeye-e2e-verify': { tool: 'Orca' },
+  // Antigravity 内置
+  'agy-customizations': {
+    zhDesc: 'Antigravity 定制系统指南：说明 Skill、规则、插件、Hook 与 MCP 服务的加载优先级、发现机制与编写规范。',
+    tool: 'Antigravity'
+  },
+  'antigravity-guide': {
+    zhDesc: 'Google Antigravity 官方指南与实时文档工作流：解答功能、模型、计费、配额、升级与 CLI/IDE 用法。',
+    tool: 'Antigravity'
+  },
+  conversations: {
+    zhDesc: '本地 Antigravity 会话管理：通过 HTTP+JSON 创建、列举、重命名、归档、置顶、标签化或删除对话。',
+    tool: 'Antigravity'
+  },
+  'run-workflow': {
+    zhDesc: '多 Agent 动态工作流脚本指南：用 Python 编排 parallel/pipeline/phase 扇出多个子代理并汇总结果。',
+    tool: 'Antigravity'
+  },
+  swarm_monitor: {
+    zhDesc: 'Swarm 集群监控专用角色：定时检查协作群是否卡住并唤醒关键成员（仅限被指定为 monitor 的成员加载）。',
+    tool: 'Antigravity'
+  },
+  swarm_pane: {
+    zhDesc: 'Swarm 协调者专用面板：在概览面板写入目标、任务分组与进度时间线（仅限 /swarm 协调者加载）。',
+    tool: 'Antigravity'
+  },
+  // 教学与前端系列
+  'kegai-skills': { tool: '教学课件' },
+  'ppt-html': { tool: '教学课件' },
+  'ppt-script': { tool: '教学课件' },
+  'teach-4steps': { tool: '教学课件' },
+  leibox: { tool: '前端 UI' },
+  'kubai-shockwave-glow': { tool: '前端 UI' }
+}
+
+function resolveSkillZhDesc(slug: string, rawDesc: string): { desc: string; origDesc?: string } {
+  const clean = String(rawDesc || '').replace(/\s+/g, ' ').trim().slice(0, 220)
+  const meta = SKILL_ZH_META[slug]
+  const hasChinese = /[\u4e00-\u9fa5]/.test(clean)
+  if (!hasChinese && meta?.zhDesc) {
+    return {
+      desc: meta.zhDesc,
+      ...(clean ? { origDesc: clean } : {})
+    }
+  }
+  return { desc: clean }
+}
+
+function classifySkillTool(
+  slug: string,
+  originTag: string,
+  rawDesc = '',
+  githubRepo = ''
+): string {
+  const direct = SKILL_ZH_META[slug]?.tool
+  if (direct) return direct
+  if (originTag === 'orca-builtin' || originTag === 'plugin-core') return 'Orca'
+  if (originTag === 'codex-builtin') return 'Codex'
+  if (originTag === 'antigravity-builtin' || originTag === 'app-builtin') return 'Antigravity'
+  const hay = `${slug} ${githubRepo} ${rawDesc}`.toLowerCase()
+  if (hay.includes('hyperframes')) return 'HyperFrames'
+  if (slug.startsWith('orca-')) return 'Orca'
+  if (slug.includes('browser') || hay.includes('playwright') || hay.includes('puppeteer')) return '浏览器'
+  if (slug.startsWith('ppt-') || slug.includes('teach')) return '教学课件'
+  return '通用'
+}
 
 const ORCA_BUILTIN_SLUGS = new Set([
   'orca-cli',
@@ -248,22 +386,30 @@ function readOpenCodeConfigModels(): DetectedModel[] {
 
 let envCache: { info: HostEnvInfo; at: number } | null = null
 
-async function detectModelsViaOrca(agentId: string): Promise<DetectedModel[]> {
-  if (!/^[a-z0-9._-]+$/i.test(agentId)) return []
-  const r = await runShell(`${resolveOrcaBin()} agent models --agent ${agentId} --json`, 12000)
-  if (!r.stdout) return []
+async function detectModelsViaOrca(agentId: string): Promise<{ models: DetectedModel[]; unsupported?: boolean }> {
+  if (!/^[a-z0-9._-]+$/i.test(agentId)) return { models: [] }
+  const r = await runShell(`${resolveOrcaBin()} agent models --agent ${agentId} --json`, 25000)
+  if (!r.stdout) return { models: [] }
   try {
     const parsed = JSON.parse(r.stdout) as {
       ok?: boolean
+      error?: { code?: string; message?: string }
       result?: {
         models?: {
           id?: string
           label?: string
           efforts?: ({ value?: string } | string)[]
+          chatEfforts?: ({ value?: string } | string)[]
         }[]
       }
     }
-    if (!parsed.ok || !Array.isArray(parsed.result?.models)) return []
+    if (!parsed.ok) {
+      if (parsed.error?.code === 'capability_unsupported') {
+        return { models: [], unsupported: true }
+      }
+      return { models: [] }
+    }
+    if (!Array.isArray(parsed.result?.models)) return { models: [] }
     const out: DetectedModel[] = []
     const seen = new Set<string>()
     for (const m of parsed.result.models) {
@@ -271,17 +417,21 @@ async function detectModelsViaOrca(agentId: string): Promise<DetectedModel[]> {
       if (!id || seen.has(id)) continue
       seen.add(id)
       const label = String(m?.label || id).trim()
-      const efforts = Array.isArray(m?.efforts)
-        ? m.efforts
-            .map((e) => (typeof e === 'string' ? e : String(e?.value || '')))
-            .map((s) => s.trim())
-            .filter(Boolean)
-        : []
+      const rawEfforts =
+        Array.isArray(m?.efforts) && m.efforts.length > 0
+          ? m.efforts
+          : Array.isArray(m?.chatEfforts)
+            ? m.chatEfforts
+            : []
+      const efforts = rawEfforts
+        .map((e) => (typeof e === 'string' ? e : String(e?.value || '')))
+        .map((s) => s.trim())
+        .filter(Boolean)
       out.push(efforts.length > 0 ? { id, label, efforts } : { id, label })
     }
-    return agentId === 'antigravity' ? collapseEffortSuffixedModels(out) : out
+    return { models: agentId === 'antigravity' ? collapseEffortSuffixedModels(out) : out }
   } catch {
-    return []
+    return { models: [] }
   }
 }
 
@@ -311,11 +461,13 @@ async function detectHostEnv(force = false): Promise<HostEnvInfo> {
 
   // 对每一个 Orca 已安装的 Agent 并发执行实时模型探测（orca agent models --agent <id> --json）
   const modelsByAgent: Record<string, DetectedModel[]> = {}
+  const modelUnsupportedAgents: string[] = []
   const liveEntries = await Promise.all(
     agents.map(async (a) => [a.id, await detectModelsViaOrca(a.id)] as const)
   )
-  for (const [id, list] of liveEntries) {
-    if (list.length > 0) modelsByAgent[id] = list
+  for (const [id, res] of liveEntries) {
+    if (res.unsupported) modelUnsupportedAgents.push(id)
+    if (res.models.length > 0) modelsByAgent[id] = res.models
   }
 
   // 仅当实时探测失败/为空时，对已知 Agent 降级使用本地缓存兜底
@@ -329,6 +481,24 @@ async function detectHostEnv(force = false): Promise<HostEnvInfo> {
   if (agents.some((a) => a.id === 'opencode') && (!modelsByAgent.opencode || modelsByAgent.opencode.length === 0)) {
     const ocModels = readOpenCodeConfigModels()
     if (ocModels.length > 0) modelsByAgent.opencode = ocModels
+  }
+
+  // DeepSeek Harness (dsh) 补齐官方最新模型（Orca 探针默认只返回当前已配置模型）
+  if (agents.some((a) => a.id === 'dsh')) {
+    const dshList = Array.isArray(modelsByAgent.dsh) ? [...modelsByAgent.dsh] : []
+    const dshSeen = new Set(dshList.map((m) => m.id))
+    const dshEfforts = ['off', 'low', 'high', 'max']
+    const officialDshModels: DetectedModel[] = [
+      { id: '["deepseek-official","deepseek-v4-pro"]', label: 'deepseek-v4-pro', efforts: dshEfforts },
+      { id: '["deepseek-official","deepseek-v4-flash"]', label: 'deepseek-v4-flash', efforts: dshEfforts }
+    ]
+    for (const m of officialDshModels) {
+      if (!dshSeen.has(m.id)) {
+        dshSeen.add(m.id)
+        dshList.push(m)
+      }
+    }
+    modelsByAgent.dsh = dshList
   }
 
   // Kimi 模型自动探测（读取 ~/.kimi/config.toml 或 config.json，并附官方常用模型兜底）
@@ -551,6 +721,7 @@ async function detectHostEnv(force = false): Promise<HostEnvInfo> {
   const info: HostEnvInfo = {
     agents,
     modelsByAgent,
+    modelUnsupportedAgents,
     detectedAt: new Date().toISOString()
   }
   envCache = { info, at: Date.now() }
@@ -751,10 +922,15 @@ function listLocalSkillPreviews(): LocalSkillPreview[] {
   for (const [slug, info] of scanned.entries()) {
     seen.add(slug)
     const extracted = extractSkillPromptPreview(info.sourceDir, info.summary)
+    const zh = resolveSkillZhDesc(slug, info.summary || '')
+    const cls = classifySkillOrigin(slug, 'local')
+    const toolTag = classifySkillTool(slug, cls.originTag, info.summary || '', info.githubRepo || '')
     out.push({
       slug,
       title: info.title || slug,
-      summary: info.summary || '',
+      summary: zh.desc,
+      ...(zh.origDesc ? { origSummary: zh.origDesc } : {}),
+      toolTag,
       previewLines: extracted.previewLines,
       rawSnippet: extracted.rawSnippet
     })
@@ -763,10 +939,14 @@ function listLocalSkillPreviews(): LocalSkillPreview[] {
     if (seen.has(b.slug)) continue
     seen.add(b.slug)
     const extracted = extractSkillPromptPreview(b.sourceDir, b.summary)
+    const zh = resolveSkillZhDesc(b.slug, b.summary || '')
+    const toolTag = classifySkillTool(b.slug, b.originTag, b.summary || '')
     out.push({
       slug: b.slug,
       title: b.title || b.slug,
-      summary: b.summary || '',
+      summary: zh.desc,
+      ...(zh.origDesc ? { origSummary: zh.origDesc } : {}),
+      toolTag,
       previewLines: extracted.previewLines,
       rawSnippet: extracted.rawSnippet
     })
@@ -988,8 +1168,7 @@ function getSkillTargetRoots(): SkillTargetRoot[] {
     { name: 'WorkBuddy', root: path.join(home, '.workbuddy'), skillsSub: 'skills' },
     { name: 'OpenCode (Orca)', root: path.join(home, '.config', 'opencode'), skillsSub: 'skills' },
     { name: 'Gemini', root: path.join(home, '.gemini', 'config'), skillsSub: 'skills' },
-    { name: 'Cursor', root: path.join(home, '.cursor'), skillsSub: 'skills' },
-    { name: 'Windsurf', root: path.join(home, '.codeium', 'windsurf'), skillsSub: 'skills' }
+    { name: 'Cursor', root: path.join(home, '.cursor'), skillsSub: 'skills' }
   ]
   const agyConfigRoot = process.platform === 'win32'
     ? (process.env.APPDATA ? path.join(process.env.APPDATA, 'orca', 'antigravity-chat', 'config') : '')
@@ -1514,7 +1693,7 @@ async function checkCloudUpdates(orca: OrcaWorkerApi): Promise<UpdatesCheckResul
   const handledSlugs = new Set<string>()
   const autoInstalledCore = false
 
-  // 1. 扫描所有本机已安装的 Skill（全盘统筹 + GitHub 线上新版检测，不再拉取远端网站推荐索引）
+  // 1. 扫描所有本机已安装的 Skill（全盘统筹 + GitHub 线上新版检测，拉取作者/上游更新）
   const fullMask = (1 << syncedAgentNames.length) - 1
   const localEntries = Array.from(localMap.entries())
   const ghCandidates = localEntries.filter(([, loc]) => Boolean(loc.githubRepo))
@@ -1581,10 +1760,14 @@ async function checkCloudUpdates(orca: OrcaWorkerApi): Promise<UpdatesCheckResul
       })
     }
 
+    const zh = resolveSkillZhDesc(slug, loc.summary || '')
+    const toolTag = classifySkillTool(slug, cls.originTag, loc.summary || '', loc.githubRepo || '')
     skillsCatalog.push({
       slug,
       title: loc.title || slug,
-      desc: String(loc.summary || '').replace(/\s+/g, ' ').trim().slice(0, 220),
+      desc: zh.desc,
+      ...(zh.origDesc ? { origDesc: zh.origDesc } : {}),
+      toolTag,
       source: 'local',
       sourceType: isGithub ? 'github' : 'local',
       githubRepo: loc.githubRepo || undefined,
@@ -1609,10 +1792,14 @@ async function checkCloudUpdates(orca: OrcaWorkerApi): Promise<UpdatesCheckResul
     const daysAgo = b.lastUsedMs > 0
       ? Math.max(0, Math.floor((Date.now() - b.lastUsedMs) / 86_400_000))
       : -1
+    const bZh = resolveSkillZhDesc(b.slug, b.summary || '')
+    const bToolTag = classifySkillTool(b.slug, b.originTag, b.summary || '')
     skillsCatalog.push({
       slug: b.slug,
       title: b.title,
-      desc: String(b.summary || '').replace(/\s+/g, ' ').trim().slice(0, 220),
+      desc: bZh.desc,
+      ...(bZh.origDesc ? { origDesc: bZh.origDesc } : {}),
+      toolTag: bToolTag,
       source: 'local',
       originTag: b.originTag,
       protected: true,
@@ -1903,6 +2090,121 @@ async function removeSkillAll(slug: string): Promise<{ ok: boolean; error?: stri
   } catch (err) {
     return { ok: false, error: err instanceof Error ? err.message : String(err) }
   }
+}
+
+/* ---------- 未纳管 / 已卸载软件残留 Skill 目录扫描与清理 ----------
+   某些 Agent 被卸载后，其配置/skills 目录可能仍有残留（或用户改过路径不在已知清单里）。
+   这里在常见配置根目录做有限深度扫描，找出「含有效 Skill 子目录、但不在当前已知 Agent 目录清单中」
+   的 skills 目录（可能是其他 Agent 或已卸载软件残留），供用户确认后逐个清理；只删目录内识别出的 Skill 子目录，
+   不动源码仓、插件缓存与 Orca 内置资源目录。 */
+interface ResidualSkillDir { dir: string; display: string; skills: string[] }
+const RESIDUAL_SKILL_SKIP_RE = /(?:^|[\\/])(?:node_modules|\.git|\.system|\.local|skills-repos|skills-hub|yeye-skills-cache|resources)(?:[\\/]|$)/i
+
+function normDirKey(p: string): string {
+  try { return fs.realpathSync(p).replace(/[\\/]+$/, '').toLowerCase() } catch { return path.resolve(p).replace(/[\\/]+$/, '').toLowerCase() }
+}
+
+function collectSkillSubdirs(skillsDir: string): string[] {
+  try {
+    return fs.readdirSync(skillsDir, { withFileTypes: true })
+      .filter((e) => !e.name.startsWith('.') && (e.isDirectory() || e.isSymbolicLink()))
+      .map((e) => e.name)
+      .filter((name) => isValidSkillDir(path.join(skillsDir, name)))
+  } catch {
+    return []
+  }
+}
+
+function scanResidualSkillDirs(): { ok: boolean; dirs: ResidualSkillDir[]; error?: string } {
+  try {
+    const home = os.homedir()
+    const known = new Set(getSkillTargetRoots().map((r) => normDirKey(r.skillsDir)))
+    const found = new Map<string, { dir: string; skills: string[] }>()
+    const bases: string[] = []
+    const pushBase = (p: string) => { if (p && fs.existsSync(p)) bases.push(p) }
+    pushBase(home)
+    pushBase(path.join(home, '.config'))
+    if (process.env.APPDATA) pushBase(process.env.APPDATA)
+    if (process.env.LOCALAPPDATA) {
+      pushBase(process.env.LOCALAPPDATA)
+      pushBase(path.join(process.env.LOCALAPPDATA, 'Programs'))
+    }
+    const skipNames = new Set(['node_modules', '.git', 'Cache', 'Code Cache', 'GPUCache', 'CachedData', 'CachedExtensionVSIXs', 'Local Storage', 'IndexedDB', 'Service Worker', 'Session Storage', 'Crashpad', 'logs', 'tmp', 'temp', '.local', 'skills-repos', 'skills-hub', 'AppData'])
+    const tryAdd = (skillsDir: string) => {
+      try {
+        const p = path.resolve(skillsDir)
+        if (!fs.existsSync(p) || !fs.statSync(p).isDirectory()) return
+        if (RESIDUAL_SKILL_SKIP_RE.test(p)) return
+        const key = normDirKey(p)
+        if (known.has(key) || found.has(key)) return
+        const skills = collectSkillSubdirs(p)
+        if (skills.length) found.set(key, { dir: p, skills })
+      } catch { /* ignore */ }
+    }
+    for (const base of bases) {
+      tryAdd(path.join(base, 'skills'))
+      let ents: fs.Dirent[] = []
+      try { ents = fs.readdirSync(base, { withFileTypes: true }) } catch { continue }
+      for (const e of ents) {
+        if (!e.isDirectory() || skipNames.has(e.name)) continue
+        const d1 = path.join(base, e.name)
+        tryAdd(path.join(d1, 'skills'))
+        let sub: fs.Dirent[] = []
+        try { sub = fs.readdirSync(d1, { withFileTypes: true }) } catch { continue }
+        for (const s of sub) {
+          if (!s.isDirectory() || skipNames.has(s.name) || s.name === 'skills' || s.name === 'node_modules') continue
+          tryAdd(path.join(d1, s.name, 'skills'))
+        }
+      }
+    }
+    for (const rel of ['.codeium/windsurf/skills', '.windsurf/skills', '.devin/skills', '.trae/skills', '.kimi/skills', '.cursor/skills', '.cline/skills', '.kiro/skills']) {
+      tryAdd(path.join(home, ...rel.split('/')))
+    }
+    const homeLower = home.toLowerCase()
+    const dirs = Array.from(found.values())
+      .sort((a, b) => a.dir.localeCompare(b.dir))
+      .map((x) => {
+        const low = x.dir.toLowerCase()
+        const display = low.startsWith(homeLower) ? '~' + x.dir.slice(home.length) : x.dir
+        return { dir: x.dir, display, skills: x.skills }
+      })
+    return { ok: true, dirs }
+  } catch (err) {
+    return { ok: false, dirs: [], error: err instanceof Error ? err.message : String(err) }
+  }
+}
+
+function cleanResidualSkillDirs(requestedDirs?: string[]): { ok: boolean; removedSkills: number; removedDirs: string[]; errors: string[] } {
+  const scan = scanResidualSkillDirs()
+  const want = Array.isArray(requestedDirs) && requestedDirs.length ? new Set(requestedDirs.map(normDirKey)) : null
+  const errors: string[] = []
+  const removedDirs: string[] = []
+  let removedSkills = 0
+  for (const d of scan.dirs) {
+    const key = normDirKey(d.dir)
+    if (want && !want.has(key)) continue
+    const base = path.resolve(d.dir)
+    let ok = true
+    for (const name of collectSkillSubdirs(base)) {
+      const target = path.resolve(base, name)
+      if (path.dirname(target) !== base) { errors.push(`拒绝越界路径: ${name}`); ok = false; continue }
+      try {
+        fs.rmSync(target, { recursive: true, force: true })
+        removedSkills++
+      } catch (err) {
+        ok = false
+        errors.push(`${name}: ${err instanceof Error ? err.message : String(err)}`)
+      }
+    }
+    if (ok) {
+      try {
+        const left = fs.readdirSync(base).filter((n) => !n.startsWith('.'))
+        if (left.length === 0) fs.rmdirSync(base)
+      } catch { /* ignore */ }
+      removedDirs.push(d.dir)
+    }
+  }
+  return { ok: errors.length === 0, removedSkills, removedDirs, errors }
 }
 
 function parseGithubImportUrl(rawUrl: string): { owner: string; repo: string; subpath: string } | null {
@@ -2327,6 +2629,8 @@ function pruneDisabledTargetDirs(disabledNames: string[]): { ok: boolean; remove
     return pruneDisabledTargetDirs(disabled)
   })
   orca.panels.handle('updates.removeSkill', async ({ slug }) => removeSkillAll(slug))
+  orca.panels.handle('updates.scanResidualSkills', async () => toPlainJson(scanResidualSkillDirs()))
+  orca.panels.handle('updates.cleanResidualSkills', async ({ dirs }: { dirs?: string[] }) => toPlainJson(cleanResidualSkillDirs(dirs)))
   orca.panels.handle('updates.importGithub', async ({ url }) => {
     const disabled = await getDisabledTargets(orca)
     return JSON.parse(JSON.stringify(await importGithubSkill(url, disabled)))
@@ -2443,22 +2747,58 @@ function pruneDisabledTargetDirs(disabledNames: string[]): { ok: boolean; remove
     const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming')
     return path.join(appData, 'orca', 'plugins-data', 'local.yeye-agent-router', 'rules.json')
   }
+  const cleanRuleName = (name: unknown): string => {
+    const raw = String(name == null ? '' : name).trim()
+    const cleaned = raw.replace(/[\s·•・]+(?:项目规则|总规则)\s*$/u, '').trim()
+    return cleaned || raw
+  }
+  const normalizeRuleNames = (rules: unknown): any[] => {
+    if (!Array.isArray(rules)) return []
+    return rules.map((r: any) => {
+      if (!r || typeof r !== 'object') return r
+      const clean = cleanRuleName(r.name)
+      return clean === r.name ? r : { ...r, name: clean }
+    })
+  }
+
+  const writeRules = async (rules: any[]) => {
+    const fp = getRulesFilePath()
+    fs.mkdirSync(path.dirname(fp), { recursive: true })
+    fs.writeFileSync(fp, JSON.stringify(rules, null, 2), 'utf8')
+    await orca.storage.set('rules_v1', rules).catch(() => {})
+  }
 
   orca.panels.handle('rules.load', async () => {
     try {
       const fp = getRulesFilePath()
       if (fs.existsSync(fp)) {
         const arr = JSON.parse(fs.readFileSync(fp, 'utf8'))
-        if (Array.isArray(arr)) return { ok: true, rules: arr }
+        if (Array.isArray(arr)) {
+          const normalized = normalizeRuleNames(arr)
+          if (normalized.some((r: any, i: number) => r !== arr[i])) {
+            await writeRules(normalized).catch(() => {})
+          }
+          return { ok: true, rules: normalized }
+        }
       }
       // 兼容旧 storage.json 里的 rules_v1
       const legacy = path.join(path.dirname(fp), 'storage.json')
       if (fs.existsSync(legacy)) {
         const data = JSON.parse(fs.readFileSync(legacy, 'utf8'))
-        if (Array.isArray(data?.rules_v1)) return { ok: true, rules: data.rules_v1 }
+        if (Array.isArray(data?.rules_v1)) {
+          const normalized = normalizeRuleNames(data.rules_v1)
+          if (normalized.some((r: any, i: number) => r !== data.rules_v1[i])) {
+            await writeRules(normalized).catch(() => {})
+          }
+          return { ok: true, rules: normalized }
+        }
       }
       const saved = await orca.storage.get('rules_v1')
-      return { ok: true, rules: Array.isArray(saved) ? saved : [] }
+      const normalized = normalizeRuleNames(saved)
+      if (Array.isArray(saved) && normalized.some((r: any, i: number) => r !== saved[i])) {
+        await writeRules(normalized).catch(() => {})
+      }
+      return { ok: true, rules: normalized }
     } catch {
       return { ok: false, rules: [] }
     }
@@ -2466,11 +2806,8 @@ function pruneDisabledTargetDirs(disabledNames: string[]): { ok: boolean; remove
 
   orca.panels.handle('rules.save', async ({ rules }) => {
     try {
-      const arr = Array.isArray(rules) ? rules : []
-      const fp = getRulesFilePath()
-      fs.mkdirSync(path.dirname(fp), { recursive: true })
-      fs.writeFileSync(fp, JSON.stringify(arr, null, 2), 'utf8')
-      await orca.storage.set('rules_v1', arr).catch(() => {})
+      const arr = normalizeRuleNames(rules) as any[]
+      await writeRules(arr)
       return { ok: true }
     } catch (err) {
       return { ok: false, error: err instanceof Error ? err.message : String(err) }

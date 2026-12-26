@@ -171,6 +171,13 @@
             <span class="btn-label">清理屏蔽目录</span>
           </button>
         </div>
+        <div class="sync-all-row">
+          <span id="residualSummary" class="sync-all-text">未纳管 Skill 目录：扫描已知 Agent 之外仍含 Skill 的目录（可能是其他工具或已卸载软件残留），确认后逐个清理</span>
+          <button id="residualScanBtn" type="button" class="btn btn-sm btn-outline" data-orig-label="扫描未纳管目录">
+            <span class="btn-label">扫描未纳管目录</span>
+          </button>
+        </div>
+        <div id="residualList" class="residual-list" hidden></div>
       </section>
 
       <section class="skill-filter-bar">
@@ -193,6 +200,7 @@
           <button type="button" class="filter-pill" data-sf="missing">有遗漏 <b id="sfMissing">0</b></button>
           <button type="button" class="filter-pill" data-sf="github">GitHub <b id="cntGithub">0</b></button>
         </div>
+        <div id="skillToolFilterRow" class="filter-pills tool-filter-pills" aria-label="按所属工具筛选" hidden></div>
       </section>
 
       <section id="storeList" class="store-list"></section>

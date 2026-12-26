@@ -655,6 +655,42 @@ html[data-theme="light"] .dispatch-hub {
   border-color: rgba(52, 211, 153, 0.38);
   background: rgba(52, 211, 153, 0.08);
 }
+.kickoff-drag-handle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.kickoff-drag-handle:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.06);
+}
+.kickoff-drag-handle:active {
+  cursor: grabbing;
+}
+.kickoff-item.is-dragging {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.kickoff-item.drop-before {
+  box-shadow: inset 0 3px 0 0 var(--acc, #6366f1);
+}
+.kickoff-item.drop-after {
+  box-shadow: inset 0 -3px 0 0 var(--acc, #6366f1);
+}
 .kickoff-copy {
   display: flex;
   flex-direction: column;
@@ -1289,6 +1325,86 @@ html.light .agent-pill.agent-opencode {
   color: #6d28d9;
 }
 
+/* CodeBuddy (腾讯): 标志性翠青绿高透明胶囊 */
+.agent-pill.agent-codebuddy {
+  background: linear-gradient(135deg, rgba(0, 200, 150, 0.18), rgba(16, 185, 129, 0.16));
+  border-color: rgba(16, 185, 129, 0.45);
+  color: #6ee7b7;
+}
+.agent-pill.agent-codebuddy::before {
+  background: #10b981;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.65);
+}
+html.light .agent-pill.agent-codebuddy {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(5, 150, 105, 0.34);
+  color: #047857;
+}
+
+/* DeepSeek Harness (dsh): 标志性 DeepSeek 鲸鱼蓝高透明胶囊 */
+.agent-pill.agent-deepseek {
+  background: rgba(77, 107, 254, 0.18);
+  border-color: rgba(99, 132, 255, 0.46);
+  color: #93c5fd;
+}
+.agent-pill.agent-deepseek::before {
+  background: #4d6bfe;
+  box-shadow: 0 0 6px rgba(77, 107, 254, 0.7);
+}
+html.light .agent-pill.agent-deepseek {
+  background: rgba(77, 107, 254, 0.12);
+  border-color: rgba(59, 88, 230, 0.34);
+  color: #2948d6;
+}
+
+/* Trae: 标志性薄荷跃动绿高透明胶囊 */
+.agent-pill.agent-trae {
+  background: rgba(50, 240, 140, 0.15);
+  border-color: rgba(50, 240, 140, 0.42);
+  color: #86efac;
+}
+.agent-pill.agent-trae::before {
+  background: #32f08c;
+  box-shadow: 0 0 6px rgba(50, 240, 140, 0.65);
+}
+html.light .agent-pill.agent-trae {
+  background: rgba(34, 197, 94, 0.12);
+  border-color: rgba(22, 163, 74, 0.34);
+  color: #15803d;
+}
+
+/* GitHub Copilot: 蓝紫渐变高透明胶囊 */
+.agent-pill.agent-copilot {
+  background: linear-gradient(135deg, rgba(99, 102, 241, 0.18), rgba(56, 189, 248, 0.18));
+  border-color: rgba(129, 140, 248, 0.44);
+  color: #a5b4fc;
+}
+.agent-pill.agent-copilot::before {
+  background: linear-gradient(135deg, #6366f1, #38bdf8);
+  box-shadow: 0 0 6px rgba(99, 102, 241, 0.6);
+}
+html.light .agent-pill.agent-copilot {
+  background: linear-gradient(135deg, rgba(79, 70, 229, 0.12), rgba(14, 165, 233, 0.12));
+  border-color: rgba(79, 70, 229, 0.32);
+  color: #4338ca;
+}
+
+/* Kimi: 冰蓝高透明胶囊 */
+.agent-pill.agent-kimi {
+  background: rgba(59, 130, 246, 0.16);
+  border-color: rgba(96, 165, 250, 0.42);
+  color: #93c5fd;
+}
+.agent-pill.agent-kimi::before {
+  background: #3b82f6;
+  box-shadow: 0 0 6px rgba(59, 130, 246, 0.6);
+}
+html.light .agent-pill.agent-kimi {
+  background: rgba(59, 130, 246, 0.11);
+  border-color: rgba(37, 99, 235, 0.32);
+  color: #1d4ed8;
+}
+
 /* Other agents fallback */
 .agent-pill.agent-other {
   background: rgba(148, 163, 184, 0.14);
@@ -1633,6 +1749,26 @@ html.light .tip-bubble {
   color: var(--warn);
   font-weight: 600;
 }
+.residual-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+.residual-list[hidden] { display: none; }
+.residual-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+}
+.residual-info { min-width: 0; flex: 1; }
+.residual-path { font-size: 11.5px; font-weight: 600; word-break: break-all; }
+.residual-skills { margin-top: 2px; font-size: 11px; color: var(--dim, rgba(255, 255, 255, 0.55)); word-break: break-all; }
 
 .skill-filter-bar {
   display: flex;
@@ -2132,6 +2268,108 @@ html.light .src-tag.github, [data-theme="light"] .src-tag.github {
   background: rgba(99, 102, 241, 0.12);
   color: #4338ca;
   border-color: rgba(99, 102, 241, 0.28);
+}
+
+.tool-filter-pills {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--border);
+}
+.tool-tag {
+  font-size: 10px;
+  font-weight: 650;
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+  flex-shrink: 0;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+}
+html.light .tool-tag, [data-theme="light"] .tool-tag {
+  color: #475569;
+  background: rgba(148, 163, 184, 0.16);
+}
+.tool-tag.tool-hyperframes {
+  background: rgba(236, 72, 153, 0.16);
+  color: #f9a8d4;
+  border-color: rgba(236, 72, 153, 0.34);
+}
+html.light .tool-tag.tool-hyperframes, [data-theme="light"] .tool-tag.tool-hyperframes {
+  background: rgba(236, 72, 153, 0.12);
+  color: #be185d;
+  border-color: rgba(236, 72, 153, 0.28);
+}
+.tool-tag.tool-orca {
+  background: rgba(14, 165, 233, 0.16);
+  color: #7dd3fc;
+  border-color: rgba(14, 165, 233, 0.34);
+}
+html.light .tool-tag.tool-orca, [data-theme="light"] .tool-tag.tool-orca {
+  background: rgba(14, 165, 233, 0.12);
+  color: #0369a1;
+  border-color: rgba(14, 165, 233, 0.28);
+}
+.tool-tag.tool-codex {
+  background: rgba(100, 116, 139, 0.2);
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.36);
+}
+html.light .tool-tag.tool-codex, [data-theme="light"] .tool-tag.tool-codex {
+  background: rgba(100, 116, 139, 0.14);
+  color: #334155;
+  border-color: rgba(100, 116, 139, 0.28);
+}
+.tool-tag.tool-antigravity {
+  background: rgba(20, 184, 166, 0.16);
+  color: #5eead4;
+  border-color: rgba(20, 184, 166, 0.34);
+}
+html.light .tool-tag.tool-antigravity, [data-theme="light"] .tool-tag.tool-antigravity {
+  background: rgba(20, 184, 166, 0.12);
+  color: #0f766e;
+  border-color: rgba(20, 184, 166, 0.28);
+}
+.tool-tag.tool-browser {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+  border-color: rgba(245, 158, 11, 0.34);
+}
+html.light .tool-tag.tool-browser, [data-theme="light"] .tool-tag.tool-browser {
+  background: rgba(245, 158, 11, 0.12);
+  color: #b45309;
+  border-color: rgba(245, 158, 11, 0.28);
+}
+.tool-tag.tool-teach {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.32);
+}
+html.light .tool-tag.tool-teach, [data-theme="light"] .tool-tag.tool-teach {
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+  border-color: rgba(16, 185, 129, 0.28);
+}
+.tool-tag.tool-ui {
+  background: rgba(139, 92, 246, 0.16);
+  color: #c4b5fd;
+  border-color: rgba(139, 92, 246, 0.34);
+}
+html.light .tool-tag.tool-ui, [data-theme="light"] .tool-tag.tool-ui {
+  background: rgba(139, 92, 246, 0.12);
+  color: #6d28d9;
+  border-color: rgba(139, 92, 246, 0.28);
+}
+.desc-orig-line {
+  display: block;
+  margin-top: 5px;
+  padding-top: 4px;
+  border-top: 1px dashed rgba(255, 255, 255, 0.14);
+  font-size: 10.5px;
+  opacity: 0.72;
+}
+html.light .desc-orig-line, [data-theme="light"] .desc-orig-line {
+  border-top-color: rgba(15, 23, 42, 0.12);
 }
 
 

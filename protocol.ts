@@ -21,6 +21,8 @@ export interface LocalSkillPreview {
   slug: string
   title: string
   summary: string
+  origSummary?: string
+  toolTag?: string
   previewLines: string[]
   rawSnippet: string
 }
@@ -48,6 +50,7 @@ export interface DetectedModel {
 export interface HostEnvInfo {
   agents: DetectedAgent[]
   modelsByAgent: Record<string, DetectedModel[]>
+  modelUnsupportedAgents?: string[]
   detectedAt: string
 }
 
@@ -69,7 +72,9 @@ export interface ManagedSkillItem {
   slug: string
   title: string
   desc: string
-  source: 'community' | 'local'
+  origDesc?: string
+  toolTag?: string
+  source: 'community' | 'local' | 'github'
   sourceType?: 'community' | 'github' | 'local'
   githubRepo?: string
   isGitRepo?: boolean
