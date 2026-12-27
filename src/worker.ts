@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.27-0158'
+const LOCAL_PLUGIN_VERSION = '2026.12.27-0159'
 
 const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
   // HyperFrames 官方 10 个视频创作 Skills
@@ -833,11 +833,11 @@ async function makeAdaptiveDefault(): Promise<RoutingConfig> {
     },
     {
       id: 'light',
-      label: '无需思考 / 验收测试 / 机械执行',
+      label: '验收测试 / 机械执行',
       agent: liteAgent,
       model: pickConcreteModel(env, liteAgent, 'fast') || 'deepseek-v4-flash',
       effort: liteAgent === 'dsh' ? 'off' : 'auto',
-      scope: '代码检索、机械替换、跑测试、简单验收与命令执行',
+      scope: '无需思考、代码检索、机械替换、跑测试、简单验收与命令执行',
       enabled: true
     }
   ]

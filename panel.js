@@ -174,7 +174,7 @@
           { id: 'ui_design', label: 'UI 审美 / 生图 / 视觉复刻', agent: coder, model: coderPro, effort: effOf(coder, 'medium'), scope: 'UI 设计与审美调整、配色排版微动效、生图及视觉复刻（先 Codex 生图，Codex/Antigravity 复刻；禁止降级）', enabled: true },
           { id: 'backend', label: '后端核心 / 接口与数据', agent: coder, model: coderPro, effort: effOf(coder, 'medium'), scope: '后端业务逻辑、API 接口、数据库与状态机实现', enabled: true },
           { id: 'medium', label: '简单业务实现', agent: primary, model: primaryPro, effort: effOf(primary, 'low'), scope: '逻辑清晰的单点功能补齐、常规小需求（不含视觉审美）', enabled: true },
-          { id: 'light', label: '无需思考 / 验收测试 / 机械执行', agent: liteAgent, model: liteFast, effort: liteEff, scope: '代码检索、机械替换、跑测试、简单验收与命令执行', enabled: true }
+          { id: 'light', label: '验收测试 / 机械执行', agent: liteAgent, model: liteFast, effort: liteEff, scope: '无需思考、代码检索、机械替换、跑测试、简单验收与命令执行', enabled: true }
         ]
       },
       {
@@ -186,7 +186,7 @@
           { id: 'ui_design', label: 'UI 审美 / 生图 / 视觉复刻', agent: coder, model: coderPro, effort: effOf(coder, 'high'), scope: 'UI 设计与审美调整、配色排版微动效、生图及视觉复刻（先 Codex 生图，Codex/Antigravity 复刻；禁止降级）', enabled: true },
           { id: 'backend', label: '后端核心 / 接口与数据', agent: coder, model: coderPro, effort: effOf(coder, 'high'), scope: '后端业务逻辑、API 接口、数据库与状态机实现', enabled: true },
           { id: 'medium', label: '简单业务实现', agent: primary, model: primaryPro, effort: effOf(primary, 'medium'), scope: '逻辑清晰的单点功能补齐、常规小需求（不含视觉审美）', enabled: true },
-          { id: 'light', label: '无需思考 / 验收测试 / 机械执行', agent: liteAgent, model: liteFast, effort: liteEff, scope: '代码检索、机械替换、跑测试、简单验收与命令执行', enabled: true }
+          { id: 'light', label: '验收测试 / 机械执行', agent: liteAgent, model: liteFast, effort: liteEff, scope: '无需思考、代码检索、机械替换、跑测试、简单验收与命令执行', enabled: true }
         ]
       },
       {
@@ -198,7 +198,7 @@
           { id: 'ui_design', label: 'UI 审美 / 生图 / 视觉复刻', agent: coder, model: coderPro, effort: effOf(coder, 'low'), scope: 'UI 设计与审美调整、配色排版微动效、生图及视觉复刻（禁止降级）', enabled: true },
           { id: 'backend', label: '后端核心 / 接口与数据', agent: coder, model: coderPro, effort: effOf(coder, 'low'), scope: '后端业务逻辑、API 接口、数据库与状态机实现', enabled: true },
           { id: 'medium', label: '简单业务实现', agent: liteAgent, model: liteFast, effort: liteEff, scope: '逻辑清晰的单点功能补齐、常规小需求（不含视觉审美）', enabled: true },
-          { id: 'light', label: '无需思考 / 验收测试 / 机械执行', agent: liteAgent, model: liteFast, effort: liteEff, scope: '代码检索、机械替换、跑测试、简单验收与命令执行', enabled: true }
+          { id: 'light', label: '验收测试 / 机械执行', agent: liteAgent, model: liteFast, effort: liteEff, scope: '无需思考、代码检索、机械替换、跑测试、简单验收与命令执行', enabled: true }
         ]
       }
     ];
@@ -394,7 +394,12 @@
     if (!modelId) return '未指定模型';
     const detected = getDetectedModels(r.agent);
     const found = detected.find((m) => m.id === modelId);
-    const modelLabel = found && found.label ? found.label : modelId;
+    let modelLabel = found && found.label ? found.label : modelId;
+    if (/^(auto|default)$/i.test(modelLabel.trim())) {
+      const ag = (state.env.agents || []).find((a) => a.id === r.agent);
+      const prefix = ag && ag.name ? ag.name.replace(/^GitHub\s+/i, '') : String(r.agent || '').trim();
+      if (prefix) modelLabel = `${prefix} ${modelLabel}`;
+    }
     const effStr = r.effort && r.effort !== 'auto' && !isEffortUnsupported(r.agent, r.model) ? ` · ${r.effort}` : '';
     return `${modelLabel}${effStr}`;
   }

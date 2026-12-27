@@ -681,6 +681,10 @@ html[data-theme="light"] .dispatch-hub {
 .kickoff-drag-handle:active {
   cursor: grabbing;
 }
+.kickoff-act-spacer {
+  visibility: hidden;
+  pointer-events: none;
+}
 .kickoff-item.is-dragging {
   opacity: 0.45;
   pointer-events: none;
@@ -1173,6 +1177,42 @@ html.light .preset-btn.active {
 .role-card {
   padding: 9px 11px;
 }
+.role-card.is-dragging {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.role-card.drop-before {
+  box-shadow: inset 0 3px 0 0 var(--acc, #6366f1), 0 10px 28px -12px var(--lg-drop), 0 1.5px 4px rgb(0 0 0 / 0.12) !important;
+}
+.role-card.drop-after {
+  box-shadow: inset 0 -3px 0 0 var(--acc, #6366f1), 0 10px 28px -12px var(--lg-drop), 0 1.5px 4px rgb(0 0 0 / 0.12) !important;
+}
+.role-drag-handle {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.role-drag-handle:hover {
+  color: var(--ink);
+  background: rgba(255, 255, 255, 0.06);
+}
+.role-drag-handle:active {
+  cursor: grabbing;
+}
 .role-card.paused {
   opacity: 0.62;
   background: var(--card-muted);
@@ -1198,13 +1238,17 @@ html.light .preset-btn.active {
   align-items: center;
   gap: 7px;
   min-width: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 .role-name {
   font-size: 12.5px;
   font-weight: 650;
   color: var(--ink);
   line-height: 1.3;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .role-brief {
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
