@@ -222,7 +222,7 @@ function collapseEffortSuffixedModels(items: DetectedModel[]): DetectedModel[] {
     const sortedEfforts = (e.efforts || []).sort(
       (a, b) => EFFORT_ORDER.indexOf(a as (typeof EFFORT_ORDER)[number]) - EFFORT_ORDER.indexOf(b as (typeof EFFORT_ORDER)[number])
     )
-    return sortedEfforts.length > 0 ? { id: e.id, label: e.label, efforts: sortedEfforts } : { id: e.id, label: e.label }
+    return { id: e.id, label: e.label, efforts: sortedEfforts }
   })
 }
 
@@ -427,7 +427,7 @@ async function detectModelsViaOrca(agentId: string): Promise<{ models: DetectedM
         .map((e) => (typeof e === 'string' ? e : String(e?.value || '')))
         .map((s) => s.trim())
         .filter(Boolean)
-      out.push(efforts.length > 0 ? { id, label, efforts } : { id, label })
+      out.push({ id, label, efforts })
     }
     return { models: agentId === 'antigravity' ? collapseEffortSuffixedModels(out) : out }
   } catch {

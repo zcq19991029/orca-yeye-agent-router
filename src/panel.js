@@ -106,7 +106,18 @@
     ];
   }
 
+  function isEffortUnsupported(agent, modelId) {
+    const id = String(modelId || '').trim();
+    if (!id) return false;
+    const detected = getDetectedModels(agent);
+    const found = detected.find((m) => m.id === id);
+    return !!(found && (!Array.isArray(found.efforts) || found.efforts.length === 0));
+  }
+
   function getEffortOptions(agent, modelId) {
+    if (isEffortUnsupported(agent, modelId)) {
+      return [{ value: 'auto', label: '不指定' }];
+    }
     const detected = getDetectedModels(agent);
     const found = detected.find((m) => m.id === modelId);
     const levels = found && Array.isArray(found.efforts) && found.efforts.length > 0
@@ -281,7 +292,7 @@
       '【执行硬门控（禁止单兵偷跑）】当前主会话只做 Captain（拆解、建 Run、派 Worker、验收、汇总），严禁自己直接写业务代码或以“任务不大”为由跳过编排；必须实际调用 `orca orchestration`（`run-create` / `task-create` / `worker-start`）按以下子代理分工派发执行，并在完成后汇总回传：'
     ];
     for (const r of roles) {
-      const eff = r.effort && r.effort !== 'auto' ? ` (effort=${r.effort})` : '';
+      const eff = r.effort && r.effort !== 'auto' && !isEffortUnsupported(r.agent, r.model) ? ` (effort=${r.effort})` : '';
       lines.push(`- ${r.label}：${r.agent} / ${r.model}${eff}`);
     }
     return lines.join('\n');
@@ -370,7 +381,7 @@
     const detected = getDetectedModels(r.agent);
     const found = detected.find((m) => m.id === modelId);
     const modelLabel = found && found.label ? found.label : modelId;
-    const effStr = r.effort && r.effort !== 'auto' ? ` · ${r.effort}` : '';
+    const effStr = r.effort && r.effort !== 'auto' && !isEffortUnsupported(r.agent, r.model) ? ` · ${r.effort}` : '';
     return `${modelLabel}${effStr}`;
   }
 
@@ -390,6 +401,7 @@
         const isKnownModel = modelOpts.some((o) => o.value === r.model && o.value !== '__custom__');
         const showCustom = !isModelUnsupported && (state.customRoles.has(r.id) || !isKnownModel);
         const selectedModelOpt = showCustom ? '__custom__' : r.model;
+        const effortUnsupported = isEffortUnsupported(r.agent, r.model);
         const effortOpts = getEffortOptions(r.agent, r.model);
         const brief = isModelUnsupported && !r.model ? '该 Agent 不支持启动时指定模型' : formatRoleBrief(r);
 
@@ -440,9 +452,11 @@
                     : '') +
                   `<div class="field">` +
                     `<label>${isOC ? '思考强度（OpenCode --variant）' : '思考强度（Orca 原生 --effort）'}</label>` +
-                    `<select class="role-select" data-field="effort" data-id="${esc(r.id)}" ${isOn ? '' : 'disabled'}>` +
-                      effortOpts.map((o) => `<option value="${esc(o.value)}" ${o.value === (r.effort || 'auto') ? 'selected' : ''}>${esc(o.label)}</option>`).join('') +
-                    `</select>` +
+                    (effortUnsupported
+                      ? `<input class="role-input" type="text" value="该模型不支持指定思考强度" disabled>`
+                      : `<select class="role-select" data-field="effort" data-id="${esc(r.id)}" ${isOn ? '' : 'disabled'}>` +
+                          effortOpts.map((o) => `<option value="${esc(o.value)}" ${o.value === (r.effort || 'auto') ? 'selected' : ''}>${esc(o.label)}</option>`).join('') +
+                        `</select>`) +
                   `</div>` +
                   `<div class="role-card-actions">` +
                     `<button type="button" class="btn btn-sm btn-danger-ghost" data-delete-role="${esc(r.id)}">删除任务</button>` +
