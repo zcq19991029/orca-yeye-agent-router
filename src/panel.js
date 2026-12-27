@@ -526,7 +526,7 @@
         : `<span class="kickoff-tag">自定义</span>`;
     const copyBtnHtml = `<button type="button" class="kickoff-act-btn kickoff-copy-btn" data-kact="copy" data-kid="${esc(m.id)}" title="单独复制该条提示词">复制</button>`;
     const actionsHtml = copyBtnHtml + (m.kind === 'builtin'
-      ? ''
+      ? `<span class="kickoff-act-btn kickoff-act-spacer" aria-hidden="true">删</span>`
       : (m.kind === 'custom' ? `<button type="button" class="kickoff-act-btn" data-kact="edit" data-kid="${esc(m.id)}">编辑</button>` : '') +
         `<button type="button" class="kickoff-act-btn" data-kact="del" data-kid="${esc(m.id)}">删</button>`);
     const switchHtml = showSwitch

@@ -681,6 +681,10 @@ html[data-theme="light"] .dispatch-hub {
 .kickoff-drag-handle:active {
   cursor: grabbing;
 }
+.kickoff-act-spacer {
+  visibility: hidden;
+  pointer-events: none;
+}
 .kickoff-item.is-dragging {
   opacity: 0.45;
   pointer-events: none;
