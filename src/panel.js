@@ -394,8 +394,9 @@
         const brief = isModelUnsupported && !r.model ? '该 Agent 不支持启动时指定模型' : formatRoleBrief(r);
 
         return (
-          `<article class="role-card lg-glass${isOn ? '' : ' paused'}${isExpanded ? ' expanded' : ''}" data-role="${esc(r.id)}">` +
+          `<article class="role-card lg-glass is-sortable${isOn ? '' : ' paused'}${isExpanded ? ' expanded' : ''}" data-role="${esc(r.id)}">` +
             `<div class="role-top" data-toggle-expand="${esc(r.id)}" role="button" tabindex="0" aria-expanded="${isExpanded ? 'true' : 'false'}">` +
+              `<button type="button" class="role-drag-handle" data-rdrag="${esc(r.id)}" title="拖动排序" aria-label="拖动排序">⠿</button>` +
               `<div class="role-left">` +
                 `<div class="role-head-row">` +
                   `<span class="role-name">${esc(r.label || '未命名任务')}</span>` +
@@ -691,7 +692,7 @@
       scheduleAutoSave();
       return;
     }
-    if (e.target.closest('.switch')) return;
+    if (e.target.closest('.switch') || e.target.closest('.role-drag-handle')) return;
     const head = e.target.closest('.role-top[data-toggle-expand]');
     if (!head) return;
     const id = head.getAttribute('data-toggle-expand');
@@ -702,7 +703,7 @@
 
   $('rolesList').addEventListener('keydown', (e) => {
     if (e.key !== 'Enter' && e.key !== ' ') return;
-    if (e.target.closest('.switch')) return;
+    if (e.target.closest('.switch') || e.target.closest('.role-drag-handle')) return;
     const head = e.target.closest('.role-top[data-toggle-expand]');
     if (!head || e.target !== head) return;
     e.preventDefault();
@@ -711,6 +712,87 @@
     else state.expandedRoles.add(id);
     renderRoles();
   });
+
+  // 多 Agent 任务拆分卡片拖动排序
+  (function initRoleDragSort() {
+    const list = $('rolesList');
+    if (!list) return;
+    let dragId = null;
+    let pointerId = null;
+    let draggingCard = null;
+    let targetCard = null;
+    let placeAfter = false;
+
+    const clearTarget = () => {
+      if (targetCard) targetCard.classList.remove('drop-before', 'drop-after');
+      targetCard = null;
+      placeAfter = false;
+    };
+    const applyRoleOrder = (fromId, toId, after) => {
+      const fromIdx = state.roles.findIndex((r) => r && r.id === fromId);
+      if (fromIdx < 0) return false;
+      const next = state.roles.filter((r) => !r || r.id !== fromId);
+      const toIdx = next.findIndex((r) => r && r.id === toId);
+      if (toIdx < 0) return false;
+      next.splice(toIdx + (after ? 1 : 0), 0, state.roles[fromIdx]);
+      if (next.every((r, i) => r && state.roles[i] && r.id === state.roles[i].id)) return false;
+      state.roles = next;
+      return true;
+    };
+    const onMove = (e) => {
+      if (pointerId !== null && e.pointerId !== pointerId) return;
+      if (e.cancelable) e.preventDefault();
+      const el = document.elementFromPoint(e.clientX, e.clientY);
+      const card = el && el.closest ? el.closest('.role-card.is-sortable') : null;
+      if (!card || !list.contains(card) || card.dataset.role === dragId) return;
+      const rect = card.getBoundingClientRect();
+      const after = e.clientY > rect.top + rect.height / 2;
+      if (targetCard === card && placeAfter === after) return;
+      clearTarget();
+      targetCard = card;
+      placeAfter = after;
+      card.classList.add(after ? 'drop-after' : 'drop-before');
+    };
+    const cleanup = () => {
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', onUp);
+      document.removeEventListener('pointercancel', onCancel);
+      clearTarget();
+      if (draggingCard) draggingCard.classList.remove('is-dragging');
+      draggingCard = null;
+      dragId = null;
+      pointerId = null;
+    };
+    const onUp = (e) => {
+      if (pointerId !== null && e.pointerId !== pointerId) return;
+      const fromId = dragId;
+      const toId = targetCard ? targetCard.dataset.role : '';
+      const after = placeAfter;
+      cleanup();
+      if (fromId && toId && applyRoleOrder(fromId, toId, after)) {
+        state.dirty = true;
+        renderRoles();
+        scheduleAutoSave();
+      }
+    };
+    const onCancel = () => cleanup();
+
+    list.addEventListener('pointerdown', (e) => {
+      const handle = e.target.closest ? e.target.closest('.role-drag-handle') : null;
+      if (!handle || !list.contains(handle)) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      const card = handle.closest('.role-card.is-sortable');
+      if (!card || !card.dataset.role) return;
+      e.preventDefault();
+      dragId = card.dataset.role;
+      pointerId = e.pointerId;
+      draggingCard = card;
+      card.classList.add('is-dragging');
+      document.addEventListener('pointermove', onMove, { passive: false });
+      document.addEventListener('pointerup', onUp);
+      document.addEventListener('pointercancel', onCancel);
+    });
+  })();
 
   $('rolesList').addEventListener('input', (e) => {
     const t = e.target;
