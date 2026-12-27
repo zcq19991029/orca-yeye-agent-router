@@ -148,47 +148,57 @@
     const ids = list.map((a) => a.id);
     const primary = (list.find((a) => a.isDefault) || list[0] || FALLBACK_AGENTS[0]).id;
     const coder = ids.includes('codex') ? 'codex' : ids.includes('claude') ? 'claude' : primary;
-    const liteAgent = ids.includes('opencode') ? 'opencode' : primary;
+    const liteAgent = ids.includes('codebuddy')
+      ? 'codebuddy'
+      : ids.includes('dsh')
+        ? 'dsh'
+        : ids.includes('copilot')
+          ? 'copilot'
+          : ids.includes('opencode')
+            ? 'opencode'
+            : primary;
     const effOf = (agent, level) => (agent === 'opencode' ? 'auto' : level);
 
     const primaryPro = pickConcreteModel(primary, 'pro') || 'gemini-4-neon';
-    const primaryFast = pickConcreteModel(primary, 'fast') || primaryPro;
-    const coderPro = pickConcreteModel(coder, 'pro') || 'gpt-6.2-sol';
-    const litePro = pickConcreteModel(liteAgent, 'pro') || 'deepseek/deepseek-v4-pro';
-    const liteFast = pickConcreteModel(liteAgent, 'fast') || 'deepseek/deepseek-flash';
+    const coderPro = pickConcreteModel(coder, 'pro') || 'gpt-6.3-astra';
+    const liteFast = pickConcreteModel(liteAgent, 'fast') || 'deepseek-v4-flash';
+    const liteEff = liteAgent === 'dsh' ? 'off' : 'auto';
 
     return [
       {
         id: 'balanced',
-        label: '省钱均衡',
-        desc: '复杂主力 + 编码专用 + 轻量模型跑子任务',
+        label: '能力均衡',
+        desc: '架构/UI审美/后端走强模型，简单业务低思考，验收执行走轻量',
         roles: [
-          { id: 'complex', label: '复杂任务 / 架构复核', agent: primary, model: primaryPro, effort: effOf(primary, 'high'), enabled: true },
-          { id: 'backend', label: '后端实现 / 生图任务', agent: coder, model: coderPro, effort: effOf(coder, 'high'), enabled: true },
-          { id: 'medium', label: '局部实现 / 单元测试', agent: liteAgent, model: litePro, effort: 'auto', enabled: true },
-          { id: 'light', label: '普通检索 / 机械修改', agent: liteAgent, model: liteFast, effort: 'auto', enabled: true }
+          { id: 'complex', label: '复杂任务 / 架构复核', agent: primary, model: primaryPro, effort: effOf(primary, 'medium'), scope: '架构设计、跨模块复杂排错、方案评审', enabled: true },
+          { id: 'ui_design', label: 'UI 审美 / 生图 / 视觉复刻', agent: coder, model: coderPro, effort: effOf(coder, 'medium'), scope: 'UI 设计与审美调整、配色排版微动效、生图及视觉复刻（先 Codex 生图，Codex/Antigravity 复刻；禁止降级）', enabled: true },
+          { id: 'backend', label: '后端核心 / 接口与数据', agent: coder, model: coderPro, effort: effOf(coder, 'medium'), scope: '后端业务逻辑、API 接口、数据库与状态机实现', enabled: true },
+          { id: 'medium', label: '简单业务实现', agent: primary, model: primaryPro, effort: effOf(primary, 'low'), scope: '逻辑清晰的单点功能补齐、常规小需求（不含视觉审美）', enabled: true },
+          { id: 'light', label: '无需思考 / 验收测试 / 机械执行', agent: liteAgent, model: liteFast, effort: liteEff, scope: '代码检索、机械替换、跑测试、简单验收与命令执行', enabled: true }
         ]
       },
       {
         id: 'turbo',
         label: '高配冲刺',
-        desc: '子代理全线高推理，适合复杂重构与排障',
+        desc: '全线高推理，适合大型重构与高难度视觉攻坚',
         roles: [
-          { id: 'complex', label: '复杂任务 / 架构复核', agent: primary, model: primaryPro, effort: effOf(primary, 'high'), enabled: true },
-          { id: 'backend', label: '后端实现 / 生图任务', agent: coder, model: coderPro, effort: effOf(coder, 'xhigh'), enabled: true },
-          { id: 'medium', label: '局部实现 / 单元测试', agent: primary, model: primaryPro, effort: effOf(primary, 'medium'), enabled: true },
-          { id: 'light', label: '普通检索 / 机械修改', agent: liteAgent, model: litePro, effort: 'auto', enabled: true }
+          { id: 'complex', label: '复杂任务 / 架构复核', agent: primary, model: primaryPro, effort: effOf(primary, 'high'), scope: '架构设计、跨模块复杂排错、方案评审', enabled: true },
+          { id: 'ui_design', label: 'UI 审美 / 生图 / 视觉复刻', agent: coder, model: coderPro, effort: effOf(coder, 'high'), scope: 'UI 设计与审美调整、配色排版微动效、生图及视觉复刻（先 Codex 生图，Codex/Antigravity 复刻；禁止降级）', enabled: true },
+          { id: 'backend', label: '后端核心 / 接口与数据', agent: coder, model: coderPro, effort: effOf(coder, 'high'), scope: '后端业务逻辑、API 接口、数据库与状态机实现', enabled: true },
+          { id: 'medium', label: '简单业务实现', agent: primary, model: primaryPro, effort: effOf(primary, 'medium'), scope: '逻辑清晰的单点功能补齐、常规小需求（不含视觉审美）', enabled: true },
+          { id: 'light', label: '无需思考 / 验收测试 / 机械执行', agent: liteAgent, model: liteFast, effort: liteEff, scope: '代码检索、机械替换、跑测试、简单验收与命令执行', enabled: true }
         ]
       },
       {
         id: 'economy',
         label: '极省 Token',
-        desc: '子任务全部下沉轻量模型，最大限度省额度',
+        desc: '仅保留 UI 审美与核心架构强模型，其余下沉轻量',
         roles: [
-          { id: 'complex', label: '复杂任务 / 架构复核', agent: liteAgent, model: litePro, effort: 'auto', enabled: true },
-          { id: 'backend', label: '后端实现 / 生图任务', agent: coder, model: coderPro, effort: effOf(coder, 'medium'), enabled: true },
-          { id: 'medium', label: '局部实现 / 单元测试', agent: liteAgent, model: liteFast, effort: 'auto', enabled: true },
-          { id: 'light', label: '普通检索 / 机械修改', agent: liteAgent, model: liteFast, effort: 'auto', enabled: true }
+          { id: 'complex', label: '复杂任务 / 架构复核', agent: primary, model: primaryPro, effort: effOf(primary, 'low'), scope: '架构设计、跨模块复杂排错、方案评审', enabled: true },
+          { id: 'ui_design', label: 'UI 审美 / 生图 / 视觉复刻', agent: coder, model: coderPro, effort: effOf(coder, 'low'), scope: 'UI 设计与审美调整、配色排版微动效、生图及视觉复刻（禁止降级）', enabled: true },
+          { id: 'backend', label: '后端核心 / 接口与数据', agent: coder, model: coderPro, effort: effOf(coder, 'low'), scope: '后端业务逻辑、API 接口、数据库与状态机实现', enabled: true },
+          { id: 'medium', label: '简单业务实现', agent: liteAgent, model: liteFast, effort: liteEff, scope: '逻辑清晰的单点功能补齐、常规小需求（不含视觉审美）', enabled: true },
+          { id: 'light', label: '无需思考 / 验收测试 / 机械执行', agent: liteAgent, model: liteFast, effort: liteEff, scope: '代码检索、机械替换、跑测试、简单验收与命令执行', enabled: true }
         ]
       }
     ];
@@ -289,12 +299,16 @@
     const roles = state.roles.filter((r) => r && r.enabled !== false);
     const lines = [
       '$orca-supervised-orchestration',
-      '【执行硬门控（禁止单兵偷跑）】当前主会话只做 Captain（拆解、建 Run、派 Worker、验收、汇总），严禁自己直接写业务代码或以“任务不大”为由跳过编排；必须实际调用 `orca orchestration`（`run-create` / `task-create` / `worker-start`）按以下子代理分工派发执行，并在完成后汇总回传：'
+      '【执行硬门控（禁止单兵偷跑）】当前主会话只做 Captain（拆解、建 Run、派 Worker、验收、汇总），严禁自己直接写业务代码或以“任务不大”为由跳过编排；必须实际调用 `orca orchestration`（`run-create` / `task-create` / `worker-start`）按以下子代理分工派发执行，并在完成后汇总回传：',
+      '【路由裁决红线（按自上而下优先级 P1→Pn 命中）】',
+      '- 最高门槛一票升级：复合任务同时涉及多个档位时，整单按命中的最高优先级档位执行，不拆分、不降级。',
+      '- UI 审美/生图禁降级：凡涉及 UI 视觉、配色、排版、动效、生图或视觉复刻，无论改动面多小，严禁以“局部修改”为由降级到轻量模型。'
     ];
-    for (const r of roles) {
+    roles.forEach((r, idx) => {
       const eff = r.effort && r.effort !== 'auto' && !isEffortUnsupported(r.agent, r.model) ? ` (effort=${r.effort})` : '';
-      lines.push(`- ${r.label}：${r.agent} / ${r.model}${eff}`);
-    }
+      const scopeStr = r.scope && String(r.scope).trim() ? ` ｜触发：${String(r.scope).trim()}` : '';
+      lines.push(`- P${idx + 1}. ${r.label}：${r.agent} / ${r.model}${eff}${scopeStr}`);
+    });
     return lines.join('\n');
   }
 
@@ -427,8 +441,12 @@
             (isExpanded
               ? `<div class="role-form">` +
                   `<div class="field">` +
-                    `<label>任务名称</label>` +
-                    `<input class="role-input" type="text" data-field="label" data-id="${esc(r.id)}" value="${esc(r.label)}" placeholder="例如：生视频 / 写教案 / 前端重构">` +
+                    `<label>任务名称（拖拽卡片可调优先级）</label>` +
+                    `<input class="role-input" type="text" data-field="label" data-id="${esc(r.id)}" value="${esc(r.label)}" placeholder="例如：UI 审美 / 生图 / 后端核心">` +
+                  `</div>` +
+                  `<div class="field">` +
+                    `<label>触发边界 / 派单说明（选填）</label>` +
+                    `<input class="role-input" type="text" data-field="scope" data-id="${esc(r.id)}" value="${esc(r.scope || '')}" placeholder="例如：配色排版微动效、生图及视觉复刻一律走此档，禁止降级" ${isOn ? '' : 'disabled'}>` +
                   `</div>` +
                   `<div class="field">` +
                     `<label>Agent（自动探测本机）</label>` +
@@ -818,6 +836,8 @@
       const card = t.closest('.role-card');
       const nameEl = card && card.querySelector('.role-name');
       if (nameEl) nameEl.textContent = t.value || '未命名任务';
+    } else if (field === 'scope') {
+      updateRole(id, { scope: t.value }, false);
     } else if (field === 'modelCustom') {
       updateRole(id, { model: t.value }, false);
       const card = t.closest('.role-card');
@@ -843,6 +863,7 @@
         agent: defaultAgent,
         model: defaultModel,
         effort: defaultAgent === 'opencode' ? 'auto' : 'high',
+        scope: '',
         enabled: true
       });
       state.expandedRoles.add(id);

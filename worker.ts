@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.26-1855'
+const LOCAL_PLUGIN_VERSION = '2026.12.27-0158'
 
 const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
   // HyperFrames 官方 10 个视频创作 Skills
@@ -222,7 +222,7 @@ function collapseEffortSuffixedModels(items: DetectedModel[]): DetectedModel[] {
     const sortedEfforts = (e.efforts || []).sort(
       (a, b) => EFFORT_ORDER.indexOf(a as (typeof EFFORT_ORDER)[number]) - EFFORT_ORDER.indexOf(b as (typeof EFFORT_ORDER)[number])
     )
-    return sortedEfforts.length > 0 ? { id: e.id, label: e.label, efforts: sortedEfforts } : { id: e.id, label: e.label }
+    return { id: e.id, label: e.label, efforts: sortedEfforts }
   })
 }
 
@@ -427,7 +427,7 @@ async function detectModelsViaOrca(agentId: string): Promise<{ models: DetectedM
         .map((e) => (typeof e === 'string' ? e : String(e?.value || '')))
         .map((s) => s.trim())
         .filter(Boolean)
-      out.push(efforts.length > 0 ? { id, label, efforts } : { id, label })
+      out.push({ id, label, efforts })
     }
     return { models: agentId === 'antigravity' ? collapseEffortSuffixedModels(out) : out }
   } catch {
@@ -766,12 +766,14 @@ function normalizeRoles(roles: RoleRoute[], env?: HostEnvInfo): RoleRoute[] {
       if ((!model || model === 'default') && env) {
         model = pickConcreteModel(env, r.agent, r.id === 'light' ? 'fast' : 'pro') || model
       }
+      const scope = typeof r.scope === 'string' ? r.scope.trim() : ''
       return {
         id: String(r.id),
         label: String(r.label),
         agent: String(r.agent),
         model,
         effort,
+        ...(scope ? { scope } : {}),
         enabled: r.enabled !== false
       }
     })
@@ -782,7 +784,15 @@ async function makeAdaptiveDefault(): Promise<RoutingConfig> {
   const ids = env.agents.map((a) => a.id)
   const primary = env.agents.find((a) => a.isDefault)?.id || ids[0] || 'antigravity'
   const coder = ids.includes('codex') ? 'codex' : ids.includes('claude') ? 'claude' : primary
-  const liteAgent = ids.includes('opencode') ? 'opencode' : primary
+  const liteAgent = ids.includes('codebuddy')
+    ? 'codebuddy'
+    : ids.includes('dsh')
+      ? 'dsh'
+      : ids.includes('copilot')
+        ? 'copilot'
+        : ids.includes('opencode')
+          ? 'opencode'
+          : primary
 
   const roles: RoleRoute[] = [
     {
@@ -790,31 +800,44 @@ async function makeAdaptiveDefault(): Promise<RoutingConfig> {
       label: '复杂任务 / 架构复核',
       agent: primary,
       model: pickConcreteModel(env, primary, 'pro') || 'gemini-4-neon',
-      effort: primary === 'opencode' ? 'auto' : 'high',
+      effort: primary === 'opencode' ? 'auto' : 'medium',
+      scope: '架构设计、跨模块复杂排错、方案评审',
+      enabled: true
+    },
+    {
+      id: 'ui_design',
+      label: 'UI 审美 / 生图 / 视觉复刻',
+      agent: coder,
+      model: pickConcreteModel(env, coder, 'pro') || 'gpt-6.3-astra',
+      effort: coder === 'opencode' ? 'auto' : 'medium',
+      scope: 'UI 设计与审美调整、配色排版微动效、生图及视觉复刻（先 Codex 生图，Codex/Antigravity 复刻；禁止降级）',
       enabled: true
     },
     {
       id: 'backend',
-      label: '后端实现 / 生图任务',
+      label: '后端核心 / 接口与数据',
       agent: coder,
-      model: pickConcreteModel(env, coder, 'pro') || 'gpt-6.2-sol',
-      effort: coder === 'opencode' ? 'auto' : 'high',
+      model: pickConcreteModel(env, coder, 'pro') || 'gpt-6.3-astra',
+      effort: coder === 'opencode' ? 'auto' : 'medium',
+      scope: '后端业务逻辑、API 接口、数据库与状态机实现',
       enabled: true
     },
     {
       id: 'medium',
-      label: '局部实现 / 单元测试',
-      agent: liteAgent,
-      model: pickConcreteModel(env, liteAgent, 'pro') || 'deepseek/deepseek-v4-pro',
-      effort: 'auto',
+      label: '简单业务实现',
+      agent: primary,
+      model: pickConcreteModel(env, primary, 'pro') || 'gemini-4-neon',
+      effort: primary === 'opencode' ? 'auto' : 'low',
+      scope: '逻辑清晰的单点功能补齐、常规小需求（不含视觉审美）',
       enabled: true
     },
     {
       id: 'light',
-      label: '普通检索 / 机械修改',
+      label: '无需思考 / 验收测试 / 机械执行',
       agent: liteAgent,
-      model: pickConcreteModel(env, liteAgent, 'fast') || 'deepseek/deepseek-flash',
-      effort: 'auto',
+      model: pickConcreteModel(env, liteAgent, 'fast') || 'deepseek-v4-flash',
+      effort: liteAgent === 'dsh' ? 'off' : 'auto',
+      scope: '代码检索、机械替换、跑测试、简单验收与命令执行',
       enabled: true
     }
   ]

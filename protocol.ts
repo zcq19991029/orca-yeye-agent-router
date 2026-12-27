@@ -4,6 +4,7 @@ export interface RoleRoute {
   agent: string
   model: string
   effort: string
+  scope?: string
   enabled?: boolean
 }
 
