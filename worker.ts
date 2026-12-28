@@ -1,4 +1,4 @@
-import { exec, spawn } from 'node:child_process'
+import { exec, execFile, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.28-0171'
+const LOCAL_PLUGIN_VERSION = '2026.12.28-0172'
 
 const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
   // HyperFrames 官方 10 个视频创作 Skills
@@ -2421,7 +2421,7 @@ function parseJsonSafe<T>(raw: string): T | null {
 async function applyPluginUpdate(
   slug: string,
   _version: string,
-  zipUrl: string
+  _zipUrl: string
 ): Promise<{ ok: boolean; approveCmd?: string; installed?: boolean; reloading?: boolean; error?: string }> {
   if (!/^[a-z0-9][a-z0-9._-]{1,63}$/i.test(slug)) return { ok: false, error: '非法插件标识' }
   const orcaBin = resolveOrcaBin()
@@ -2439,29 +2439,16 @@ async function applyPluginUpdate(
     result?: { plugins?: PluginListItem[] }
   }
 
-  // 先探测本机真实安装的插件 Key 与安装来源：
-  // - GitHub 安装用户的 pluginKey 通常是 zcq19991029.yeye-agent-router（source.kind !== 'local-path'）
-  // - 本地目录开发安装用户的 pluginKey 是 local.yeye-agent-router（source.kind === 'local-path'）
-  let detectedKey = ''
-  let detectedSourceKind = ''
-  let detectedLocalPath = ''
-  try {
-    const listRes = await runShell(`${orcaBin} plugin list --json`, 15_000)
-    const listParsed = parseJsonSafe<PluginListResp>(listRes.stdout) || parseJsonSafe<PluginListResp>(listRes.stderr)
-    const plugins = listParsed?.result?.plugins || []
-    const matched =
-      plugins.find((p) => p.pluginKey && p.pluginKey.endsWith(`.${slug}`) && p.source?.kind !== 'local-path') ||
-      plugins.find((p) => p.pluginKey && p.pluginKey.endsWith(`.${slug}`)) ||
-      plugins.find((p) => String(p.repository || '').toLowerCase().includes(`orca-${slug}`))
-    if (matched?.pluginKey) {
-      detectedKey = matched.pluginKey
-      detectedSourceKind = String(matched.source?.kind || '')
-      detectedLocalPath = String(matched.source?.path || '')
-    }
-  } catch { /* ignore */ }
-
-  const pluginKey = detectedKey || `local.${slug}`
-  const isLocalPathInstall = !detectedKey || detectedSourceKind === 'local-path'
+  if (slug !== PLUGIN_SLUG) return { ok: false, error: '插件标识不匹配' }
+  const list = await runShell(orcaBin + ' plugin list --json', 15_000)
+  const parsed = parseJsonSafe<PluginListResp>(list.stdout) || parseJsonSafe<PluginListResp>(list.stderr)
+  const matches = parsed?.result?.plugins?.filter(p =>
+    p.pluginKey === 'zcq19991029.' + slug || p.pluginKey === 'local.' + slug)
+  if (!parsed?.ok || matches?.length !== 1 || !matches[0].source?.kind) {
+    return { ok: false, error: '无法唯一确认插件安装来源' }
+  }
+  const pluginKey = matches[0].pluginKey!
+  const source = matches[0].source
 
   const triggerReload = (keyToReload: string) => {
     setTimeout(() => {
@@ -2478,52 +2465,34 @@ async function applyPluginUpdate(
   }
 
   try {
-    // 1. GitHub / 商店等非 local-path 安装：直接调用原生 orca plugin update <pluginKey>，同仓库自动保留授权（approval: kept）
-    // 若旧安装未带 --ref main 导致被 pin 在固定 commit，自动用 --ref main 切换为跟踪 main 分支并更新
-    if (!isLocalPathInstall) {
-      let updRes = await runShell(`${orcaBin} plugin update "${pluginKey}" --json`, 30_000)
-      let updParsed = parseJsonSafe<CliResp>(updRes.stdout) || parseJsonSafe<CliResp>(updRes.stderr)
-      const rawOut = `${updRes.stdout}\n${updRes.stderr}`
-      const isPinned =
-        /is pinned/i.test(rawOut) ||
-        /pinned to commit/i.test(rawOut) ||
-        String(updParsed?.error?.code || '').toLowerCase().includes('pinned')
-      if (isPinned || !updParsed?.ok) {
-        const repoUrl = `https://github.com/zcq19991029/orca-${slug}`
-        const refRes = await runShell(`${orcaBin} plugin install "${repoUrl}" --ref main --json`, 30_000)
-        const refParsed = parseJsonSafe<CliResp>(refRes.stdout) || parseJsonSafe<CliResp>(refRes.stderr)
-        if (refParsed?.ok) {
-          updRes = refRes
-          updParsed = refParsed
-        } else if (refParsed?.error?.code === 'approval_required' || refParsed?.error?.code === 'approval_stale') {
-          updRes = refRes
-          updParsed = refParsed
+    if (source.kind === 'local-path') {
+      const dir = source.path || source.reference || ''
+      if (!path.isAbsolute(dir) || JSON.parse(fs.readFileSync(path.join(dir, 'orca-plugin.json'), 'utf8')).id !== slug) {
+        return { ok: false, error: '本地插件来源无效' }
+      }
+      const current = () => {
+        const code = fs.readFileSync(path.join(dir, 'src', 'worker.ts'), 'utf8')
+        const version = code.match(/const LOCAL_PLUGIN_VERSION = ['"]([^'"]+)['"]/)?.[1]
+        return version && compareVersion(version, _version) >= 0
+      }
+      if (!current()) {
+        if (fs.existsSync(path.join(dir, '.git'))) {
+          const git = (...args: string[]) => new Promise<string>((resolve, reject) =>
+            execFile('git', ['-C', dir, ...args], { timeout: 30000, windowsHide: true, env: { ...buildExecEnv(), GIT_TERMINAL_PROMPT: '0' } },
+              (err, stdout) => err ? reject(new Error('Git 同步失败，请检查网络或本地分支')) : resolve(stdout.trim())))
+          if (await git('branch', '--show-current') !== 'main' || await git('status', '--porcelain')) {
+            return { ok: false, error: '请确认当前分支为 main 且工作区干净' }
+          }
+          await git('pull', '--ff-only', 'https://github.com/zcq19991029/orca-yeye-agent-router.git', 'main')
+        } else {
+          await downloadAndExtractZip('https://api.github.com/repos/zcq19991029/orca-yeye-agent-router/zipball/main', dir)
         }
-      }
-      if (updParsed?.ok) {
-        triggerReload(pluginKey)
-        return { ok: true, installed: true, reloading: true }
-      }
-      const updCode = updParsed?.error?.code
-      if (updCode === 'approval_required' || updCode === 'approval_stale') {
-        const fp = updParsed?.error?.data?.approvalFingerprint
-        const approveCmd =
-          updParsed?.error?.data?.command ||
-          (fp ? `orca plugin update "${pluginKey}" --approve ${fp}` : `orca plugin update "${pluginKey}"`)
-        await writeSystemClipboard(approveCmd)
-        return { ok: true, installed: false, approveCmd }
-      }
-      return {
-        ok: false,
-        error: updParsed?.error?.message || updRes.stderr.trim() || '插件更新执行失败'
+        if (!current()) return { ok: false, error: '安装来源尚未同步到目标版本' }
       }
     }
 
-    // 2. 本地目录（local-path）安装：下载 ZIP 覆盖本地目录，再用 orca plugin install <destDir> 重算 hash 并保留授权
-    const destDir = detectedLocalPath || path.join(os.homedir(), '.orca', 'local-plugins', slug)
-    await downloadAndExtractZip(resolveFullUrl(zipUrl), destDir)
-
-    const updRes = await runShell(`${orcaBin} plugin install "${destDir}" --json`, 25_000)
+    // 沿用宿主记录的来源和审批，不把更新失败转换成另一路径的首次安装。
+    const updRes = await runShell(orcaBin + ' plugin update "' + pluginKey + '" --json', 45_000)
     const updParsed = parseJsonSafe<CliResp>(updRes.stdout) || parseJsonSafe<CliResp>(updRes.stderr)
     if (updParsed?.ok) {
       triggerReload(pluginKey)
@@ -2535,8 +2504,8 @@ async function applyPluginUpdate(
       const fp = updParsed?.error?.data?.approvalFingerprint
       const approveCmd =
         updParsed?.error?.data?.command ||
-        (fp ? `orca plugin install "${destDir}" --approve ${fp}` : `orca plugin install "${destDir}"`)
-      await writeSystemClipboard(approveCmd)
+        (fp ? `orca plugin update "${pluginKey}" --approve ${fp}` : `orca plugin update "${pluginKey}"`)
+      if (!(await writeSystemClipboard(approveCmd)).ok) return { ok: false, error: '需授权，复制命令失败' }
       return { ok: true, installed: false, approveCmd }
     }
 

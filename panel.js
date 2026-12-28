@@ -1944,6 +1944,7 @@
     let anyFail = false;
     let pluginInstalled = false;
     let needApprove = false;
+    let updateError = '';
     try {
       for (const s of skills) {
         const res = await orcaApi.plugin.request('updates.applySkill', {
@@ -1964,8 +1965,9 @@
         });
         if (res && res.ok) {
           if (res.installed) pluginInstalled = true;
-          else needApprove = true;
+          else needApprove = !!res.approveCmd;
         } else {
+          updateError = res?.error || '';
           anyFail = true;
         }
       }
@@ -1990,8 +1992,9 @@
       }
       btn.classList.remove('state-updating');
       if (needApprove) {
-        flashButton(btn, '新权限需授权(已复制命令)', 'state-danger');
+        flashButton(btn, 'Orca 需确认（命令已复制）', 'state-danger');
       } else if (anyFail) {
+        if (updateError) btn.title = updateError;
         flashButton(btn, '部分更新失败', 'state-danger');
       } else if (!refreshed) {
         // 更新动作跑完了，但复查失败：说清是「检查失败」，不许说成「已是最新」
@@ -2811,7 +2814,7 @@
             setTimeout(() => { location.reload(); }, 1000);
             return;
           }
-          flashButton(btn, '新权限需授权(已复制命令)', 'state-danger');
+          flashButton(btn, 'Orca 需确认（命令已复制）', 'state-danger');
         } else {
           flashButton(btn, '更新失败', 'state-danger');
         }
