@@ -289,34 +289,17 @@
     };
   }
 
-  /**
-   * 组装「多Agent协作指令」：★ 只发任务分工表 ★
-   * 提示词与 Skill 一律不并入。它们各自有独立入口：
-   *  - 提示词：方框一里逐条点「复制」
-   *  - Skill：方框三的「使用下面的 Skills」
-   */
+  // 手动复制与协作对话使用同一份策略和角色分工。
   function composeMultiAgentBrief() {
-    const roles = state.roles.filter((r) => r && r.enabled !== false);
-    if (!roles.length) return '';
-    const limit = $('budgetLimit').value;
-    const lines = $('budgetMode').checked ? [
-      '【省额调度】先匹配以下角色。简单且主会话满足能力要求时直接完成，不建 Run。需委派时调用 $orca-supervised-orchestration，仅启动命中角色，最多同时运行 ' + limit + ' 个 Worker，遵守项目更严限制。同一文件串行。',
-      '调度保持低思考，需手动设置时请提示。架构、攻坚和终审按需派短期专家，只给必要背景、边界和验收条件。从 P1 向下匹配，复合任务取最高要求，视觉任务不得降级，保留角色模型和思考强度。',
-      '遵守适用规则，不转发长历史。除阻塞或风险外每个 Worker 只在完成时回报一次，限 200 字概述结论、改动路径、验证证据和风险。完成即释放，不保活。调度按批汇总，按需查差异并独立复验。',
-      '批次验收后或约 25～30 轮时，将进度、决策、证据、卡点和下一步写入 SESSION-STATE.md，提示手动换窗，给出可粘贴的接手指令。'
-    ] : [
-      '$orca-supervised-orchestration',
-      '【执行硬门控（禁止单兵偷跑）】当前主会话只做 Captain（拆解、建 Run、派 Worker、验收、汇总），严禁自己直接写业务代码或以“任务不大”为由跳过编排；必须实际调用 `orca orchestration`（`run-create` / `task-create` / `worker-start`）按以下子代理分工派发执行，并在完成后汇总回传：',
-      '【路由裁决红线（按自上而下优先级 P1→Pn 命中）】',
-      '- 最高门槛一票升级：复合任务同时涉及多个档位时，整单按命中的最高优先级档位执行，不拆分、不降级。',
-      '- UI 审美/生图禁降级：凡涉及 UI 视觉、配色、排版、动效、生图或视觉复刻，无论改动面多小，严禁以“局部修改”为由降级到轻量模型。'
-    ];
-    roles.forEach((r, idx) => {
-      const eff = r.effort && r.effort !== 'auto' && !isEffortUnsupported(r.agent, r.model) ? ` (effort=${r.effort})` : '';
-      const scopeStr = r.scope && String(r.scope).trim() ? ` ｜触发：${String(r.scope).trim()}` : '';
-      lines.push(`- P${idx + 1}. ${r.label}：${r.agent} / ${r.model}${eff}${scopeStr}`);
-    });
-    return lines.join('\n');
+    return control('brief', sharedSettings());
+  }
+
+  function sharedSettings() {
+    return {
+      roles: state.roles.filter(r=>r && r.enabled !== false),
+      policy: { economy: budgetMode.checked, parallel: Number(budgetLimit.value) },
+      limit: limitInput.valueAsNumber
+    };
   }
 
   /** 单条提示词 / 单条 Skill 的独立复制文本（与「多Agent协作指令」无关） */
@@ -1611,11 +1594,18 @@
     $('managedBadge').textContent = busyManaged ? '处理中' : ({running:'执行中',ready:'已就绪',pending:'待核对',paused:'已暂停'}[s?.phase] || '未启动');
     $('managedBadge').classList.toggle('live',!!s && ['running','ready'].includes(s.phase));
     space.disabled = limitInput.disabled = locked;
+    budgetMode.disabled = budgetLimit.disabled = busyManaged || !!s?.captain;
+    if (s?.captain && s.policy) {
+      budgetMode.checked = s.policy.economy;
+      budgetLimit.value = String(s.policy.parallel);
+      syncBudget();
+    }
     $('mcModes').hidden = !!s;
     $('mcCaptain').setAttribute('aria-pressed',String(captain));
     $('mcDirect').setAttribute('aria-pressed',String(!captain));
     $('mcCaptain').disabled = $('mcDirect').disabled = busyManaged;
     $('mcDirectFields').hidden = captain;
+    syncBudget();
     $('mcHint').textContent = captain ? (s ? '在协作对话里继续发任务。停止跟踪只关掉自动换窗。' :
       '直接在新对话里说任务。主助手按角色分工，验收成功后释放临时助手。') :
       '在下方提交给一个助手。同档继续对话，换档会开启新窗口。';
@@ -1674,7 +1664,6 @@
     drawManaged(chain);
   };
   document.addEventListener('visibilitychange',()=>{if(!document.hidden) void syncManaged(true);});
-  void syncManaged(true);
   setInterval(()=>{if(!document.hidden && !(window.CSS?.supports('selector(:open)') && space.matches(':open')) && (chain || follow)) void syncManaged();},5000);
   for (const [id,action] of [['managedStart','start'],['managedRotate','rotate'],['managedStop','stop']]) {
     $(id).onclick=async()=>{
@@ -1692,7 +1681,7 @@
       message.textContent='';
       try {
         const s=await control(action,action==='start' ? {workspace:space.value,follow:!chain&&follow,
-          role:captain?'captain':strategy.value,text,limit:limitInput.valueAsNumber,expected} : {expected});
+          ...sharedSettings(),role:captain?'captain':strategy.value,text,expected} : {expected});
         if(action==='start' && !captain) {
           if(text===task.value) task.value='';
           writeCache('managed-role',strategy.value);
@@ -1710,13 +1699,14 @@
   const savedBudget = readCache(budgetKey);
   const budgetMode = $('budgetMode');
   const budgetLimit = $('budgetLimit');
-  budgetMode.checked = savedBudget?.enabled === true;
+  budgetMode.checked = savedBudget?.enabled !== false;
   if (['1', '2', '3'].includes(savedBudget?.limit)) budgetLimit.value = savedBudget.limit;
   function syncBudget() {
-    budgetLimit.hidden = $('budgetTip').hidden = !budgetMode.checked;
+    $('budgetTip').textContent = !captain ? '并发设置仅用于协作对话和复制指令。' : budgetMode.checked ? '简单任务直接做，大任务按需分工。' : '执行任务交给子代理，主助手负责验收。';
     $('copyBtn').title = budgetMode.checked ? '复制省额调度策略与已启用角色' : '复制标准派工指令与已启用角色';
   }
   syncBudget();
+  void syncManaged(true);
   for (const control of [budgetMode, budgetLimit]) {
     control.addEventListener('change', () => {
       syncBudget();
@@ -1734,7 +1724,8 @@
   });
 
   $('copyBtn').addEventListener('click', async () => {
-    const text = buildPrompt();
+    const text = await buildPrompt().catch(()=>null);
+    if (text === null) return flashButton($('copyBtn'), '请检查设置', 'state-danger');
     if (!text) return flashButton($('copyBtn'), '请先启用角色', 'state-danger');
     const res = await orcaApi.plugin.request('clipboard.copy', { text }).catch(() => null);
     flashButton($('copyBtn'), res && res.ok ? '已复制 ✓' : '复制失败', res && res.ok ? 'state-ok' : 'state-danger');

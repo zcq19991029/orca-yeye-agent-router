@@ -103,13 +103,25 @@ test('协作对话只绑定已确认的当前项目，初始化不计轮，未�
     storage:{get:async k=>k==='managed-chat-v1'?structuredClone(value):null,set:async(_,s)=>{value=structuredClone(s)}}
   })
   assert.equal((await request({action:'active'})).data.id,'w')
-  const q={action:'start',workspace:'w',role:'captain',follow:true,limit:1,text:''}
+  const q={action:'start',workspace:'w',role:'captain',follow:true,limit:1,text:'',policy:{economy:false,parallel:3},
+    roles:[{agent:'codex',label:'只读验收',model:'demo',effort:'low'},{label:'禁用',enabled:false}]}
   current='b'
   assert.equal((await request(q)).ok,false)
   assert.equal(args,undefined)
   current='w'
   assert.equal((await request(q)).ok,true)
   assert.match(args.at(-1),/worker-release/)
+  const brief=(await request({...q,action:'brief'})).data.split('\n').slice(1).join('\n')
+  assert.ok(args.at(-1).includes(brief))
+  assert.match(brief,/标准调度/)
+  assert.match(brief,/同时运行 3 个 Worker/)
+  assert.match(brief,/每 1 轮/)
+  assert.doesNotMatch(brief,/禁用/)
+  const lean=(await request({...q,action:'brief',limit:0,policy:{economy:true,parallel:1}})).data
+  assert.match(lean,/省额调度/)
+  assert.match(lean,/同时运行 1 个 Worker/)
+  assert.match(lean,/不按固定轮数/)
+  assert.equal((await request({...q,action:'brief',roles:[]})).data,'')
   await tick()
   assert.equal(value.turns,0)
   entries.push({kind:'message',role:'user',text:'验收'},{kind:'message',role:'assistant',text:'验收通过'})
@@ -120,6 +132,7 @@ test('协作对话只绑定已确认的当前项目，初始化不计轮，未�
   await tick()
   assert.equal(value.handoffs,1)
   assert.match(args.at(-1),/验收通过/)
+  assert.ok(args.at(-1).includes(brief))
   await tick()
   assert.equal(value.turns,0)
 })
