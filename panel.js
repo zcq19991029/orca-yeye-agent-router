@@ -397,7 +397,6 @@
   function renderRoles() {
     $('roleCount').textContent = '已启用 ' + state.roles.filter(r => r.enabled !== false).length + ' / ' + state.roles.length;
     syncBudget();
-    strategies();
     const container = $('rolesList');
     container.innerHTML = state.roles
       .map((r) => {
@@ -1545,19 +1544,13 @@
   })();
 
   let activeId = '', locating = false;
-  const strategy = $('managedRole');
   async function control(action, fields = {}) {
     const r = await orcaApi.plugin.request('managed.control',{action,...fields});
     if (!r?.ok) throw new Error(r?.error || '未收到宿主回执，请核对会话');
     return r.data;
   }
-  function strategies() {
-    const prior = strategy.value;
-    strategy.replaceChildren(...state.roles.filter(r=>r.enabled!==false).map(r=>new Option(r.label+' · '+r.agent,r.id)));
-    if ([...strategy.options].some(o=>o.value===prior)) strategy.value=prior;
-  }
   let queueBusy = false, queueProject = '';
-  let changingQueue=false;
+  let changingQueue=false, hadTasks=false;
   function queueActions(row,t,project) {
     const tools=document.createElement('div');
     tools.className='queue-tools';
@@ -1613,6 +1606,8 @@
     const list = $('queueList'), counts = $('queueCounts');
     if (project !== queueProject) {
       queueProject = project;
+      hadTasks=false;
+      $('mcQueue').open=false;
       $('queueFeedback').replaceChildren();
       list.replaceChildren();
       $('queueTime').textContent='';
@@ -1623,6 +1618,8 @@
     try {
       const tasks = await control('snapshot',{workspace:project});
       if (project !== activeId) return;
+      if (!!tasks.length !== hadTasks) $('mcQueue').open=!!tasks.length;
+      hadTasks=!!tasks.length;
       const running = tasks.filter(t=>t.state==='running').length;
       const queued = tasks.filter(t=>t.state==='queued').length;
       const paused = tasks.filter(t=>t.state==='paused').length;
@@ -1677,36 +1674,24 @@
   function syncBudget() {
     const count=state.roles.filter(r=>r.enabled!==false).length;
     if (byRoles) budgetLimit.value=count ? String(count) : '';
-    $('byRoles').setAttribute('aria-pressed',String(byRoles));
-    $('byRoles').textContent='按角色数 · '+count;
+    $('byRoles').checked=byRoles;
+    budgetLimit.disabled=byRoles;
     const valid=Number.isSafeInteger(budgetLimit.valueAsNumber) && budgetLimit.valueAsNumber>0;
-    $('budgetTip').textContent=!count ? '请展开角色分工，至少启用一个角色。' : !valid ? '请输入大于 0 的整数。' :
-      '按需派工，满额排队。并发越高，越可能重复读取、消耗额度或触发限流。修改后请重新复制发送。';
-    if (count && valid && state.env.agents.length && state.roles.some(r=>r.enabled!==false && !state.env.agents.some(a=>a.id===r.agent))) $('budgetTip').textContent+=' 有角色未探测到对应助手，请重扫或调整角色。';
-    $('copyBtn').disabled=$('directBtn').disabled=!valid || !count;
+    $('parallelValue').textContent=valid ? '并发 '+budgetLimit.valueAsNumber+' 路' : '设置并发';
+    const missing=state.env.agents.length && state.roles.some(r=>r.enabled!==false && !state.env.agents.some(a=>a.id===r.agent));
+    const tip=$('budgetTip');
+    tip.textContent=!count ? '请至少启用一个角色。' : !valid ? '请输入正整数。' : missing ? '部分助手未探测到，请重扫或调整角色。' : '';
+    tip.hidden=!tip.textContent;
+    $('copyBtn').disabled=!valid || !count;
   }
-  budgetLimit.oninput=()=>{
-    byRoles=false;
+  function saveBudget() {
     syncBudget();
-    if (Number.isSafeInteger(budgetLimit.valueAsNumber) && budgetLimit.valueAsNumber>0) writeCache(budgetKey,budgetLimit.valueAsNumber);
-  };
-  $('byRoles').onclick=()=>{byRoles=true;writeCache(budgetKey,null);syncBudget()};
+    const value=budgetLimit.valueAsNumber;
+    if (byRoles || Number.isSafeInteger(value) && value>0) writeCache(budgetKey,byRoles?null:value);
+  }
+  budgetLimit.oninput=saveBudget;
+  $('byRoles').onchange=()=>{byRoles=$('byRoles').checked;saveBudget()};
   syncBudget();
-  $('summaryBtn').onclick=async()=>{
-    const text='【整理当前任务上下文】不新增派工。以已有摘要为基础，只补充本轮变化。按目标、已验证结论及相关文件位置和已有变更标记、未解决问题、下一步分段，标明哪些文件已改变需要复核。只保留后续会用到的信息，不含敏感数据、日志和代码全文。按项目规则允许的方式更新当前任务的状态记录，保留其他任务内容。未获写入权限时只在对话中给出摘要。';
-    const r=await orcaApi.plugin.request('clipboard.copy',{text}).catch(()=>null);
-    flashButton($('summaryBtn'),r?.ok?'已复制 ✓':'复制失败',r?.ok?'state-ok':'state-danger');
-  };
-  $('directBtn').onclick=async()=>{
-    const task=$('managedTask').value.trim(), btn=$('directBtn');
-    if (!task) return flashButton(btn,'请填写任务','state-danger');
-    const settings=sharedSettings();
-    settings.roles=settings.roles.filter(r=>r.id===strategy.value);
-    const brief=await control('brief',{...settings,single:true}).catch(()=>null);
-    if (!brief) return flashButton(btn,'请检查角色','state-danger');
-    const r=await orcaApi.plugin.request('clipboard.copy',{text:brief+'\n本次任务：'+task}).catch(()=>null);
-    flashButton(btn,r?.ok?'已复制 ✓':'复制失败',r?.ok?'state-ok':'state-danger');
-  };
   const handoffPrompt = [
     '【换窗交接】暂停新增派工，核对任务、工作区和验收结果。运行中的任务注明负责人、Run 与任务编号及恢复方法，不中断、不重复派发。',
     '按项目规则更新 SESSION-STATE.md，标注上海时间。仅增量更新本任务，保留其他任务，附已有文件变更标记。四段分别写阶段目标、进度与关键决策；已验证证据和未验证项；下一步及验收条件；卡点与失败尝试。保留未结事项，不粘贴日志、敏感信息或整段代码。',

@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.28-0174'
+const LOCAL_PLUGIN_VERSION = '2026.12.28-0175'
 
 const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
   // HyperFrames 官方 10 个视频创作 Skills
@@ -2627,17 +2627,14 @@ function captainBrief(roles:RoleRoute[], policy:{parallel:number}, single=false)
   if (!Number.isSafeInteger(policy?.parallel) || policy.parallel<1) throw Error('并发路数须为正整数')
   const routes = roles.filter(r=>r.enabled !== false).map(r=>[r.label,r.agent,r.model,r.effort,r.scope])
   return [
-    single ? '仅本次按指定角色派工，完成后恢复原约定。' : '本会话启用智能调度，替代此前同类设置。简单任务直接完成，大任务按依赖拆分，只派必要角色。无具体任务时只回复已就绪。',
-    '你是当前 Orca 对话的主助手，沿用用户选定的 Agent、模型和思考档位。仅在当前工作区操作，遵守项目规则与授权。由用户手动换窗，不另开主对话。',
-    '复用当前任务摘要和已核实结论。先核对相关文件变动，只补读缺失、过期或待验证部分。派工仅传目标、相关路径及行号、关键结论、写入范围和验收条件，不转发整段会话，不让多个助手重复扫描项目。',
-    '大型任务首次核实文件后，可在项目根目录用下方同一脚本执行 node "<脚本路径>" --stamps <相关文件相对路径...>，按输入顺序将标记和结论一起记入摘要。复用时批量比对，变化、缺失、null 或有疑问时重新核实。标记只看元数据，不能替代验收。',
-    '同一阶段同一角色的关联修改合并派发。尚在执行时优先向原助手补充增量，禁止重复启动。每项结束仅回报一次改动、验证与风险，限 200 字，阻塞及时报告。阶段收尾按项目规则增量更新当前任务摘要，不覆盖其他任务，不保存敏感内容。',
-    '工作区最多同时运行 '+policy.parallel+' 个 Worker，有依赖或写同一文件时串行，不为凑数派工。按顺序匹配启用角色（名称、Agent、模型、档位、范围），明确指定优先。角色数据：'+JSON.stringify(routes),
-    '派工前按需核实本机 Agent 与模型档位，同一阶段复用核验结果。auto 以实际可用配置为准。仅用可用且匹配的角色，指定角色不可用时说明并询问，禁止擅自降档。',
-    '只允许在本项目根目录使用插件派工入口：node "' + workerGatePath() + '" ' + policy.parallel + ' --agent <id> --model <id> --effort <level> --task-title "<简短任务名>" --spec <完整任务>。标题不含隐私或敏感信息。必须使用给定上限。不要直接调用原生启动命令或嵌套派工。',
-    '超限会按工作区先到先派。QUEUED 表示进程正在排队，保留该进程并等待最终派工回执，勿重复提交。用户取消或终止的任务不得重派。只提交依赖已满足的任务。派工错误或超时先核对任务，勿盲目重发。入口依赖 Node 24，缺失时报告阻塞。',
-    '等待 worker_done。收到后检查本次 dispatch 的结果和证据。仅对自己本次派发、成功验收且未要求保留的 Worker，使用 orca orchestration worker-show --dispatch <id> --json 核对。若 terminalState 为 reclaimable，立即执行 orca orchestration worker-release --dispatch <id> --json，确认 released 和归档回执。已释放不重复操作。失败、阻塞、用户保留的窗口不关闭。',
-    '简报结果和验证证据，列出未释放的任务及原因。不要归档主会话、其他窗口或删除文件。'
+    '$'+CORE_SKILL_SLUG,
+    single ? '仅本次按指定角色派工，完成后恢复原约定。' : '本会话启用智能调度，替代旧设置。无任务时仅确认就绪。',
+    '沿用用户选定的当前对话、助手、模型和思考档位，手动换窗。遵守项目规则和授权。以下设置优先于技能默认值。',
+    '启用角色（名称、助手、模型、档位、范围），派工前核实可用性，不擅自替换：'+JSON.stringify(routes),
+    '工作区最多同时运行 '+policy.parallel+' 个 Worker。仅从项目根目录通过此入口派工，禁止绕过或嵌套派工：',
+    'node "'+workerGatePath()+'" '+policy.parallel+' --agent <id> --model <id> [--effort <档位>] --task-title "<无敏感信息的短标题>" --spec "<精简任务>"',
+    'QUEUED 保留进程等待，回执不明先核对，勿重派。若技能缺失或不支持，按以下简版执行：',
+    '小任务直接做。复用摘要，只补读变化。仅传目标、路径、已知结论、写入边界和验收标准，不转发整段会话。同一阶段先向在途助手追加变化，依赖或同文件写入串行。等待 worker_done，独立验收后仅对本次可回收助手执行 worker-release 并确认释放。按项目规则增量整理状态。'
   ].join('\n')
 }
 

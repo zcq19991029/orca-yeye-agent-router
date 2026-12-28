@@ -6,7 +6,7 @@ import { stripTypeScriptTypes } from 'node:module'
 
 const worker = readFileSync(new URL('../src/worker.ts', import.meta.url), 'utf8')
 const source = worker.match(/^const STORAGE_KEY = .*$/m)[0] + '\n' + worker.slice(worker.indexOf('function autoCli('), worker.indexOf('export default function activate'))
-const make = new Function('setInterval', 'loadConfig', 'const workerGatePath=()=>"worker-gate.cjs";'+stripTypeScriptTypes(source) +
+const make = new Function('setInterval', 'loadConfig', 'const CORE_SKILL_SLUG="orca-supervised-orchestration";const workerGatePath=()=>"worker-gate.cjs";'+stripTypeScriptTypes(source) +
   '\nreturn {registerManaged, connect: fn => {autoCli = fn}}')
 
 function setup() {
@@ -17,7 +17,7 @@ function setup() {
   return request
 }
 const roles=[{label:'视觉',agent:'demo',model:'local',effort:'medium'},{label:'禁用',enabled:false}]
-test('原生对话按选择的路数生成指令，不依赖 Codex、额外 Skill 或自动换窗',async()=>{
+test('原生对话按选择的路数生成指令，显式加载协作技能且保留无技能降级路径',async()=>{
   const request=setup()
   for (const parallel of [1,5,12]) {
     const {data}=await request({action:'brief',roles,policy:{parallel}})
@@ -26,7 +26,10 @@ test('原生对话按选择的路数生成指令，不依赖 Codex、额外 Skil
     assert.match(data,/沿用用户选定.*手动换窗/)
     assert.match(data,/不转发整段会话/)
     assert.match(data,/worker-release/)
-    assert.doesNotMatch(data,/禁用|codex|astra|orca-supervised-orchestration/i)
+    assert.equal(data.split('\n')[0],'$orca-supervised-orchestration')
+    assert.match(data,/技能缺失或不支持/)
+    assert.match(data,/在途助手.*增量整理状态/)
+    assert.doesNotMatch(data,/禁用|codex|astra|worker-start/i)
   }
   for (const parallel of [0,1.5,-2,Infinity]) assert.equal((await request({action:'brief',roles,policy:{parallel}})).ok,false)
   assert.equal((await request({action:'brief',roles:[]})).data,'')
