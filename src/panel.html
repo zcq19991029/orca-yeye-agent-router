@@ -25,7 +25,7 @@
 
     <!-- ========== TAB 1: 派活与提示词 ========== -->
     <div id="paneDispatch" class="tab-pane">
-      <header class="hero-card lg-glass" data-lg-refract data-lg-bend="14">
+      <header id="dispatchHub" class="hero-card lg-glass" data-lg-refract data-lg-bend="14">
         <!-- 顶部主按钮区：新窗口开局用的两个同级按钮 -->
         <div class="action-bar hero-actions">
           <button id="copyScaffoldPromptBtn" type="button" class="btn btn-violet btn-duo" data-orig-label="项目架构初始化" title="复制「项目架构初始化」提示词：用于一个全新的空工作区，由 AI 询问你并补齐项目规则 AGENTS.md 和交接记录 SESSION-STATE.md。本插件不创建任何文件夹、不假设固定路径。">
@@ -41,6 +41,54 @@
             <span class="btn-label">开局通用提示词</span>
           </button>
         </div>
+
+        <section class="dispatch-hub lg-glass" id="promptHub" aria-label="常用提示词">
+          <!-- 分区一：挂载提示词（自定义提示词库，独立于协作指令） -->
+          <div class="hub-zone" id="zonePrompts">
+            <section class="kickoff-panel" id="kickoffPanel" aria-label="挂载提示词">
+              <div class="kickoff-head">
+                <span class="kickoff-head-title zone-tone-prompt">挂载提示词</span>
+              </div>
+              <div class="action-bar zone-cta-bar">
+                <button id="addCustomModeBtn" type="button" class="btn btn-amber btn-duo" data-orig-label="添加提示词" title="把常用的固定要求存成一条提示词">
+                  <span class="btn-ico" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+                  </span>
+                  <span class="btn-label">添加提示词</span>
+                </button>
+              </div>
+              <div class="kickoff-list">
+                <div class="kickoff-item" id="handoffItem">
+                  <div class="kickoff-copy">
+                    <div class="kickoff-title-row"><span class="kickoff-title">换窗交接</span><span class="kickoff-tag">内置</span></div>
+                    <span class="kickoff-hint">整理当前进度，生成新窗口接手指令</span>
+                  </div>
+                  <button type="button" id="handoffBtn" class="kickoff-act-btn kickoff-copy-btn" data-kact="copy" aria-label="复制交接词" title="复制交接词，发送后手动换窗">复制</button>
+                </div>
+                <div id="kickoffList" class="kickoff-list"></div>
+              </div>
+
+              <div id="kickoffCustomDrawer" class="kickoff-drawer" hidden>
+                <div class="kickoff-drawer-tip">把平时经常发给 AI 的固定要求保存成一条提示词，点「复制」随时单独发。</div>
+                <div class="kickoff-tpl-row" id="kickoffTplRow">
+                  <span class="kickoff-tpl-label">点选示例：</span>
+                  <button type="button" class="kickoff-tpl-chip" data-ktpl="review">严格代码复核</button>
+                  <button type="button" class="kickoff-tpl-chip" data-ktpl="release">发版前自检</button>
+                  <button type="button" class="kickoff-tpl-chip" data-ktpl="bugfix">只修根因不乱改</button>
+                  <button type="button" class="kickoff-tpl-chip" data-ktpl="scaffold">项目架构初始化</button>
+                </div>
+                <input id="customModeId" type="hidden" value="">
+                <input id="customModeTitle" type="text" class="kickoff-input" placeholder="起个名字（如：发版前自检、严格代码复核）">
+                <input id="customModeHint" type="text" class="kickoff-input" placeholder="列表里显示的一句话备注（可不填）">
+                <textarea id="customModePrompt" class="kickoff-textarea" rows="4" placeholder="把你平时发给 AI 的要求写在这里，保存后点卡片上的「复制」就能直接用…"></textarea>
+                <div class="kickoff-drawer-actions">
+                  <button id="saveCustomModeBtn" type="button" class="btn btn-sm btn-primary"><span class="btn-label">保存提示词</span></button>
+                  <button id="cancelCustomModeBtn" type="button" class="btn btn-sm btn-ghost"><span class="btn-label">取消</span></button>
+                </div>
+              </div>
+            </section>
+          </div>
+        </section>
 
         <div class="dispatch-panel">
           <div class="hub-zone" id="zoneSplit">
@@ -72,53 +120,10 @@
             <div id="queueFeedback" role="status"></div>
             <small id="queueTime"></small>
           </details>
-          <div class="mc-actions">
-            <button type="button" id="handoffBtn" title="复制交接指令，发送后手动换窗"><span aria-hidden="true" class="btn-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span><span class="btn-label">复制交接词</span></button>
-          </div>
         </section>
         </div>
 
-        <section class="dispatch-hub lg-glass" id="dispatchHub" aria-label="派活与提示词">
-          <!-- 分区一：挂载提示词（自定义提示词库，独立于协作指令） -->
-          <div class="hub-zone" id="zonePrompts">
-            <section class="kickoff-panel" id="kickoffPanel" aria-label="挂载提示词">
-              <div class="kickoff-head">
-                <span class="kickoff-head-title zone-tone-prompt">挂载提示词</span>
-              </div>
-              <div class="action-bar zone-cta-bar">
-                <button id="addCustomModeBtn" type="button" class="btn btn-amber btn-duo" data-orig-label="添加提示词" title="把常用的固定要求存成一条提示词">
-                  <span class="btn-ico" aria-hidden="true">
-                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
-                  </span>
-                  <span class="btn-label">添加提示词</span>
-                </button>
-              </div>
-              <p class="zone-empty-tip" id="promptEmptyTip">还没有提示词，点「添加提示词」新建一条。</p>
-              <div id="kickoffList" class="kickoff-list"></div>
-
-              <div id="kickoffCustomDrawer" class="kickoff-drawer" hidden>
-                <div class="kickoff-drawer-tip">把平时经常发给 AI 的固定要求保存成一条提示词，点「复制」随时单独发。</div>
-                <div class="kickoff-tpl-row" id="kickoffTplRow">
-                  <span class="kickoff-tpl-label">点选示例：</span>
-                  <button type="button" class="kickoff-tpl-chip" data-ktpl="review">严格代码复核</button>
-                  <button type="button" class="kickoff-tpl-chip" data-ktpl="release">发版前自检</button>
-                  <button type="button" class="kickoff-tpl-chip" data-ktpl="bugfix">只修根因不乱改</button>
-                  <button type="button" class="kickoff-tpl-chip" data-ktpl="scaffold">项目架构初始化</button>
-                </div>
-                <input id="customModeId" type="hidden" value="">
-                <input id="customModeTitle" type="text" class="kickoff-input" placeholder="起个名字（如：发版前自检、严格代码复核）">
-                <input id="customModeHint" type="text" class="kickoff-input" placeholder="列表里显示的一句话备注（可不填）">
-                <textarea id="customModePrompt" class="kickoff-textarea" rows="4" placeholder="把你平时发给 AI 的要求写在这里，保存后点卡片上的「复制」就能直接用…"></textarea>
-                <div class="kickoff-drawer-actions">
-                  <button id="saveCustomModeBtn" type="button" class="btn btn-sm btn-primary"><span class="btn-label">保存提示词</span></button>
-                  <button id="cancelCustomModeBtn" type="button" class="btn btn-sm btn-ghost"><span class="btn-label">取消</span></button>
-                </div>
-              </div>
-            </section>
-          </div>
-
-          <div class="hub-divider" aria-hidden="true"></div>
-
+        <section class="dispatch-hub lg-glass" aria-label="挂载 Skill">
           <!-- 分区三：挂载 Skill（安装 skill + 使用已开启的 skill） -->
           <div class="hub-zone" id="zoneSkills">
             <div class="hub-zone-head">

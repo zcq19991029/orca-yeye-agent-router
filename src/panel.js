@@ -283,7 +283,7 @@
       };
     }
     return {
-      header: `${mode.title} · 自定义开局提示词`,
+      header: mode.kind === 'handoff' ? '换窗交接 · 内置提示词' : `${mode.title} · 自定义开局提示词`,
       type: 'text',
       text: String(mode.promptText || '').trim() || '（尚未填写提示词正文，点击“编辑”补充）'
     };
@@ -590,11 +590,9 @@
     });
     if (migrated) scheduleAutoSave();
 
-    // 方框一：挂载提示词 —— 只放自定义提示词，不带开关（提示词不会被任何批量指令消费）
+    // 方框一：挂载提示词 —— 内置交接词独立展示，这里渲染自定义提示词，不带开关（提示词不会被任何批量指令消费）
     const prompts = modesByKind('prompt');
     box.innerHTML = prompts.map((m) => kickoffItemHtml(m, { showSwitch: false })).join('');
-    const emptyTip = $('promptEmptyTip');
-    if (emptyTip) emptyTip.hidden = prompts.length > 0;
 
     // 方框三：挂载 Skill —— 只放 Skill（含内置），开关保持不变
     const skillBox = $('skillMountList');
@@ -1256,10 +1254,10 @@
       if (!btn) return;
       const act = btn.dataset.kact;
       const kid = btn.dataset.kid;
-      const target = state.kickoffModes.find((m) => m.id === kid);
+      const target = btn.id === 'handoffBtn' ? handoffMode : state.kickoffModes.find((m) => m.id === kid);
       if (!target) return;
       if (act === 'copy') {
-        const text = composePrompt({
+        const text = target === handoffMode ? handoffMode.promptText : composePrompt({
           mode: 'single',
           roles: state.roles,
           kickoffModes: [{ ...target, enabled: true }],
@@ -1444,7 +1442,7 @@
       pop.innerHTML =
         `<div class="deep-brief-preview-head">` +
           `<span>${esc(pv.header)}</span>` +
-          `<span>${mode.enabled ? '已开启' : '未开启'}</span>` +
+          `<span>${mode.kind === 'handoff' ? '单独复制' : mode.enabled ? '已开启' : '未开启'}</span>` +
         `</div>` +
         bodyHtml;
     }
@@ -1505,7 +1503,7 @@
         showTimer = null;
         if (listEl.querySelector('.kickoff-title-edit')) return;
         if (hoveredItem !== item || !item.isConnected) return;
-        const mode = state.kickoffModes.find((m) => m.id === kid);
+        const mode = item.id === 'handoffItem' ? handoffMode : state.kickoffModes.find((m) => m.id === kid);
         if (!mode) return;
         renderModePreview(mode);
         positionPreviewClamped(item);
@@ -1676,10 +1674,7 @@
     '按项目规则更新 SESSION-STATE.md，标注上海时间。仅增量更新本任务，保留其他任务，附已有文件变更标记。四段分别写阶段目标、进度与关键决策；已验证证据和未验证项；下一步及验收条件；卡点与失败尝试。保留未结事项，不粘贴日志、敏感信息或整段代码。',
     '核对保存结果，再给我一段可粘贴到新会话的接手指令，包含目标、规则和状态文件路径、首个动作及禁止重复的操作。无法保存时明确说明并提供交接摘要。'
   ].join('\n');
-  $('handoffBtn').addEventListener('click', async () => {
-    const res = await orcaApi.plugin.request('clipboard.copy', { text: handoffPrompt }).catch(() => null);
-    flashButton($('handoffBtn'), res?.ok ? '已复制 ✓' : '复制失败', res?.ok ? 'state-ok' : 'state-danger');
-  });
+  const handoffMode = { kind: 'handoff', promptText: handoffPrompt };
 
   $('copyBtn').addEventListener('click', async () => {
     const text = await buildPrompt().catch(()=>null);

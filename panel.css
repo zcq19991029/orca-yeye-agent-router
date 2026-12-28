@@ -2711,19 +2711,16 @@ html[data-theme="light"] .hero-upd-btn.state-updating {
 #zoneSplit .zone-cta-bar { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr); gap:7px; }
 #zoneSplit .zone-cta-bar button { min-width:0; width:100%; padding-inline:5px; }
 #copyBtn:disabled { opacity:.5; cursor:default; }
+#promptHub { margin:0 0 12px; }
+#kickoffList:empty, #managedBox:not(:has(> :not([hidden]))) { display:none; }
 .dispatch-panel { border:1px solid var(--border); border-radius:16px; padding:12px; margin-bottom:12px; background:var(--card); color:var(--ink); font-size:12px; }
 #managedBox { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; margin-top:10px; }
 #managedBox [hidden] { display:none !important; }
 #managedBox :focus-visible { outline:2px solid var(--acc2); outline-offset:2px; }
-#handoffBtn { display:flex; align-items:center; gap:6px; }
 #roleTip { color:var(--muted); line-height:1.5; }
 #managedBox button { font:inherit; font-weight:600; padding:7px; border-radius:8px; cursor:pointer; color:var(--ink); border:1px solid var(--border-strong); background:var(--card-hover); }
 #managedBox button:not(:disabled):hover { filter:brightness(1.13); border-color:var(--acc); }
 #managedBox button:disabled { opacity:.5; cursor:default; }
-#managedBox #handoffBtn { justify-content:center; width:100%; background:color-mix(in srgb,var(--acc) 12%,var(--card)); border-color:color-mix(in srgb,var(--acc) 45%,var(--border-strong)); }
-#handoffBtn .btn-ico, #handoffBtn svg { display:block; width:13px; height:13px; }
-#managedBox #handoffBtn.state-ok { color:var(--ok); border-color:currentColor; }
-#managedBox #handoffBtn.state-danger { color:var(--danger); border-color:currentColor; }
 #queueWorkspace { overflow-wrap:anywhere; }
 
 #mcQueue { border-top:1px solid var(--border); padding-top:9px; }
