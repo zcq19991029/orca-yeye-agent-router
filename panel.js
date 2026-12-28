@@ -1565,25 +1565,75 @@
     if ([...strategy.options].some(o=>o.value === prior)) strategy.value = prior;
   }
   let queueBusy = false, queueProject = '';
+  let changingQueue=false;
+  function queueActions(row,t,project) {
+    const tools=document.createElement('div');
+    tools.className='queue-tools';
+    const feedback=$('queueFeedback');
+    function add(label,op) {
+      const b=document.createElement('button');
+      b.type='button';
+      b.textContent=label;
+      b.setAttribute('aria-label',label+' '+t.title);
+      if(op==='stop'||op==='cancel') b.className='queue-danger';
+      b.onclick=async()=>{
+        if(changingQueue || project!==space.value) return;
+        if(op==='stop'||op==='cancel'){
+          const yes=document.createElement('button'),no=document.createElement('button');
+          yes.type=no.type='button';
+          yes.textContent=op==='stop'?'确认终止':'确认取消';
+          yes.className='queue-danger';
+          no.textContent='返回';
+          feedback.replaceChildren(document.createTextNode(t.title+'：'+(op==='stop'?'终止会停止此任务和相关子进程，已写入的更改不会撤销。':'取消后不会自动重派。')),yes,no);
+          no.onclick=()=>feedback.replaceChildren();
+          yes.onclick=()=>apply(op);
+        } else await apply(op);
+      };
+      tools.append(b);
+    }
+    async function apply(op) {
+      if(changingQueue || project!==space.value) return;
+      changingQueue=true;
+      feedback.textContent='正在核对任务…';
+      try {
+        const r=await control('queueChange',{workspace:project,ticket:t.ticket,dispatch:t.dispatch||'',op});
+        if(project===space.value) feedback.textContent=t.title+' · '+r.message;
+      } catch {
+        if(project===space.value) feedback.textContent='操作未确认，请核对任务状态。';
+      } finally {
+        changingQueue=false;
+        void refreshQueue();
+      }
+    }
+    if(t.controllable) {
+      if(t.state==='paused') add('恢复','resume');
+      else add('暂停','pause');
+      add('取消','cancel');
+    } else if(['running','blocked'].includes(t.state)) add('终止','stop');
+    else return;
+    row.append(tools);
+  }
   async function refreshQueue() {
     const project = space.value;
     const list = $('queueList'), counts = $('queueCounts');
     if (project !== queueProject) {
       queueProject = project;
+      $('queueFeedback').replaceChildren();
       list.replaceChildren();
       $('queueTime').textContent='';
       counts.textContent = project ? '读取中…' : '请选择项目';
     }
-    if (!project || queueBusy || document.hidden || $('paneDispatch').hidden) return;
+    if (!project || changingQueue || queueBusy || document.hidden || $('paneDispatch').hidden) return;
     queueBusy = true;
     try {
       const tasks = await control('snapshot',{workspace:project});
       if (project !== space.value) return;
       const running = tasks.filter(t=>t.state==='running').length;
       const queued = tasks.filter(t=>t.state==='queued').length;
-      const other = tasks.length-running-queued;
-      counts.textContent = tasks.length ? '执行 '+running+' · 排队 '+queued+(other?' · 其他 '+other:'') : '暂无任务';
-      const labels = {running:'执行中',starting:'启动中',blocked:'待确认',unknown:'待核对'};
+      const paused = tasks.filter(t=>t.state==='paused').length;
+      const other = tasks.length-running-queued-paused;
+      counts.textContent = tasks.length ? '执行 '+running+' · 排队 '+queued+(paused?' · 暂停 '+paused:'')+(other?' · 其他 '+other:'') : '暂无任务';
+      const labels = {paused:'已暂停',running:'执行中',starting:'启动中',blocked:'待确认',unknown:'待核对'};
       const rows = tasks.map(t=>{
         const row = document.createElement('div');
         row.className = 'queue-row';
@@ -1596,6 +1646,7 @@
         meta.textContent = [t.agent,t.effort].filter(Boolean).join(' · ');
         name.append(meta);
         row.append(badge,name);
+        queueActions(row,t,project);
         return row;
       });
       list.replaceChildren(...rows);

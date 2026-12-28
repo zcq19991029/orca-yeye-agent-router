@@ -98,3 +98,45 @@ test('队列视图隔离项目，按序补位，不展示正文或已完成项',
   active=false
   assert.deepEqual(gate.snapshot(dir,'a',cli),[])
 })
+
+test('暂停恢复、取消补位竞争、跨项目隔离与精确终止', t=>{
+  const dir=mkdtempSync(join(tmpdir(),'yeye-control-test-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  let active=true, launches=0, stops=0, exited=false
+  const cli=a=>{
+    if(a[1]==='current')return {worktree:{id:'w',hostId:'local'}}
+    if(a[1]==='worker-list')return {workers:active?[{dispatchId:'busy',resource:{worktreeId:'w'}}]:[]}
+    if(a[1]==='worker-start')return {dispatchId:'ctx_'+(++launches),workspace:'w'}
+    if(a[1]==='worker-show')return {workspace:'w',dispatchId:a[3],liveness:exited?'exited':'live',terminalState:exited?'released':'active'}
+    if(a[1]==='worker-stop'){assert.equal(a[3],'ctx_1');stops++;exited=true;return {}}
+    throw Error('unexpected')
+  }
+  const submit=wait=>gate.run(['1','--agent','codex','--model','demo','--spec','demo'],dir,cli,wait)
+  const view=()=>gate.snapshot(dir,'w',cli)
+  let ticket
+  const change=(op,id='-',ws='w')=>gate.change(dir,ws,ticket,op,id,cli).result.ok
+  let count=0
+  const cancelled=submit(()=>{
+    ticket=view()[0].ticket
+    if(++count===1){
+      assert.equal(change('cancel','-','other'),false)
+      assert.ok(change('pause'))
+      active=false
+    }else{
+      assert.equal(view()[0].state,'paused')
+      assert.ok(change('resume'))
+      assert.ok(change('cancel'))
+    }
+  })
+  assert.equal(cancelled.code,'CANCELLED')
+  assert.equal(launches,0)
+  active=true
+  submit(()=>{ticket=view()[0].ticket;active=false})
+  assert.equal(change('cancel'),false)
+  assert.equal(change('stop','ctx_other'),false)
+  assert.equal(change('stop','ctx_1','other'),false)
+  assert.equal(stops,0)
+  assert.ok(change('stop','ctx_1'))
+  assert.equal(change('stop','ctx_1'),false)
+  assert.equal(stops,1)
+})

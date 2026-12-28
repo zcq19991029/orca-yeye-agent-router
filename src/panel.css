@@ -2780,3 +2780,12 @@ html[data-theme="light"] .hero-upd-btn.state-updating {
 .queue-row span { flex:none; font-size:11px; padding:2px 6px; border-radius:6px; background:var(--card-hover); color:var(--warn); }
 .queue-row [data-state=running] { color:var(--ok); background:var(--ok-soft); }
 .queue-row [data-state=starting], .queue-row [data-state=queued] { color:var(--ink); background:rgba(99,102,241,.2); }
+
+.queue-row > div:first-of-type { flex:1; min-width:0; }
+.queue-tools { display:flex; gap:4px; flex:none; }
+#managedBox .queue-tools button, #managedBox #queueFeedback button {
+  padding:4px 6px; flex:none; border:1px solid var(--border-strong); font-size:11px; color:var(--ink);
+}
+#managedBox .queue-tools .queue-danger, #managedBox #queueFeedback .queue-danger { color:var(--danger); }
+#queueFeedback:not(:empty) { margin-top:8px; overflow-wrap:anywhere; line-height:1.7; }
+#managedBox #queueFeedback button { margin-left:5px; }

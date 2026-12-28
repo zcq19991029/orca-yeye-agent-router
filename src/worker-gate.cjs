@@ -51,6 +51,7 @@ function run(argv,dir,cli=call,wait=()=>Atomics.wait(new Int32Array(new SharedAr
   try {
     db.exec('PRAGMA busy_timeout=100000; CREATE TABLE IF NOT EXISTS slots(ticket TEXT PRIMARY KEY, ws TEXT NOT NULL, cap INTEGER NOT NULL, dispatch TEXT); CREATE TABLE IF NOT EXISTS waiting(seq INTEGER PRIMARY KEY, ws TEXT NOT NULL, ticket TEXT UNIQUE, pid INTEGER NOT NULL)')
     db.exec('CREATE TABLE IF NOT EXISTS display(ticket TEXT PRIMARY KEY,label TEXT,agent TEXT,effort TEXT,pid INTEGER)')
+    db.exec("CREATE TABLE IF NOT EXISTS controls(ticket TEXT PRIMARY KEY,paused INTEGER NOT NULL)")
     const record=()=>db.prepare('INSERT OR REPLACE INTO display VALUES(?,?,?,?,?)').run(ticket,...display,process.pid)
     for (;;) {
       db.exec('BEGIN IMMEDIATE')
@@ -71,15 +72,22 @@ function run(argv,dir,cli=call,wait=()=>Atomics.wait(new Int32Array(new SharedAr
         db.exec('COMMIT')
         return {ok:true,reconciled:true}
       }
-      const line=db.prepare('SELECT * FROM waiting WHERE ws=? ORDER BY seq').all(ws.id)
+      db.exec('DELETE FROM controls WHERE ticket NOT IN (SELECT ticket FROM waiting)')
+      const line=db.prepare('SELECT w.*,c.paused FROM waiting w LEFT JOIN controls c USING(ticket) WHERE w.ws=? ORDER BY seq').all(ws.id)
+      const mine=line.find(r=>r.ticket===ticket)
+      if(queued && !mine) {
+        db.exec('COMMIT')
+        return {ok:false,code:'CANCELLED',message:'用户取消排队，请勿重派'}
+      }
+      if(mine?.paused) { db.exec('COMMIT'); wait(); continue }
       const ahead=[]
       for(const row of line) {
         if(row.ticket===ticket) break
-        if(alive(row.pid)) ahead.push(row)
+        if(alive(row.pid)) { if(!row.paused) ahead.push(row) }
         else db.prepare('DELETE FROM waiting WHERE ticket=?').run(row.ticket)
       }
       function park(reason) {
-        if(!queued) record()
+        if(!queued) { record(); db.prepare('INSERT INTO controls VALUES(?,0)').run(ticket) }
         if(!queued) db.prepare('INSERT INTO waiting(ws,ticket,pid) VALUES(?,?,?)').run(ws.id,ticket,process.pid)
         db.exec('COMMIT')
         if(!queued) console.error(JSON.stringify({code:'QUEUED',position:ahead.length+1,...reason}))
@@ -127,6 +135,7 @@ function run(argv,dir,cli=call,wait=()=>Atomics.wait(new Int32Array(new SharedAr
       }
       if(queued && cli(['worktree','current']).worktree?.id!==ws.id) throw Error('工作区已改变，取消排队')
       db.prepare('DELETE FROM waiting WHERE ticket=?').run(ticket)
+      db.prepare('DELETE FROM controls WHERE ticket=?').run(ticket)
       record()
       db.prepare('INSERT INTO slots VALUES(?,?,?,NULL)').run(ticket,ws.id,limit)
       db.exec('COMMIT')
@@ -164,13 +173,13 @@ function snapshot(dir,ws,cli=call) {
     const read=(table,cols,order)=>tables.includes(table)?db.prepare(
       'SELECT x.ticket,'+cols+','+fields+' FROM '+table+' x '+link+' WHERE x.ws=? '+order
     ).all(ws):[]
-    rows=[...read('slots','x.dispatch','ORDER BY x.rowid'),...read('waiting','x.pid','ORDER BY x.seq').filter(r=>alive(r.pid))]
+    rows=[...read('slots','x.dispatch','ORDER BY x.rowid'),...read('waiting',tables.includes('controls')?'x.pid,(SELECT paused FROM controls WHERE ticket=x.ticket) AS paused':'x.pid','ORDER BY x.seq').filter(r=>alive(r.pid))]
   } finally { db.close() }
   const items=[]
   let position=0
   for(const row of rows) {
-    const item={title:row.label || '任务 '+(row.dispatch || row.ticket).slice(-6),agent:row.agent,effort:row.effort}
-    if(row.pid) items.push({...item,state:'queued',position:++position})
+    const item={ticket:row.ticket,dispatch:row.dispatch,title:row.label || '任务 '+(row.dispatch || row.ticket).slice(-6),agent:row.agent,effort:row.effort}
+    if(row.pid) items.push({...item,controllable:row.paused!=null,state:row.paused?'paused':'queued',position:row.paused?null:++position})
     else if(!row.dispatch) items.push({...item,state:row.owner && alive(row.owner)?'starting':'unknown'})
     else {
       try {
@@ -184,11 +193,44 @@ function snapshot(dir,ws,cli=call) {
   }
   return items
 }
-module.exports={run,snapshot}
+function change(dir,ws,ticket,action,dispatch,cli=call) {
+  const file=join(dir,'slots.sqlite')
+  const stale={ok:true,result:{ok:false,message:'任务状态已变化，请刷新后确认。'}}
+  if(!ws || !ticket || !require('node:fs').existsSync(file)) return stale
+  const db=new DatabaseSync(file)
+  try {
+    db.exec('PRAGMA busy_timeout=5000; BEGIN IMMEDIATE')
+    if(action==='stop'){
+      const row=db.prepare('SELECT dispatch FROM slots WHERE ticket=? AND ws=?').get(ticket,ws)
+      if(!dispatch || row?.dispatch!==dispatch) return stale
+      db.exec('COMMIT')
+      const info=cli(['orchestration','worker-show','--dispatch',dispatch])
+      if(info.dispatchId!==dispatch || info.workspace!==ws || info.stage==='settled' || info.terminalState==='released') return stale
+      cli(['orchestration','worker-stop','--dispatch',dispatch])
+      const after=cli(['orchestration','worker-show','--dispatch',dispatch])
+      const ok=after.dispatchId===dispatch && after.workspace===ws && (after.liveness==='exited' || after.terminalState==='released')
+      return {ok:true,result:{ok,message:ok?'已终止任务。':'已请求终止，尚未确认退出。'}}
+    }
+    const row=db.prepare('SELECT w.pid,c.paused FROM waiting w JOIN controls c USING(ticket) WHERE w.ticket=? AND w.ws=?').get(ticket,ws)
+    if(!row || !alive(row.pid)) return stale
+    let message
+    if(action==='cancel'){
+      db.prepare('DELETE FROM waiting WHERE ticket=?').run(ticket)
+      db.prepare('DELETE FROM controls WHERE ticket=?').run(ticket)
+      message='已取消排队。'
+    } else if((action==='pause' && !row.paused)||(action==='resume' && row.paused)){
+      db.prepare('UPDATE controls SET paused=? WHERE ticket=?').run(action==='pause'?1:0,ticket)
+      message=action==='pause'?'已暂停，其他任务可继续补位。':'已按原顺序恢复排队。'
+    } else return stale
+    db.exec('COMMIT')
+    return {ok:true,result:{ok:true,message}}
+  } finally {db.close()}
+}
+module.exports={run,snapshot,change}
 if(require.main===module) {
   try {
     const dir=join(homedir(),'.orca','yeye-agent-router','admission')
-    const result=process.argv[2]==='--snapshot'?{ok:true,result:snapshot(dir,process.argv[3])}:run(process.argv.slice(2),dir)
+    const result=process.argv[2]==='--change'?change(dir,...process.argv.slice(3,7)):process.argv[2]==='--snapshot'?{ok:true,result:snapshot(dir,process.argv[3])}:run(process.argv.slice(2),dir)
     console.log(JSON.stringify(result))
     if(!result.ok) process.exitCode=result.code==='LIMIT_REACHED'?3:2
   } catch(e) {
