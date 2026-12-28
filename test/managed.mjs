@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
 
 const worker = readFileSync(new URL('../src/worker.ts', import.meta.url), 'utf8')
-const source = worker.slice(worker.indexOf('const AUTO_KEY ='), worker.indexOf('export default function activate'))
+const source = worker.match(/^const STORAGE_KEY = .*$/m)[0] + '\n' + worker.slice(worker.indexOf('const AUTO_KEY ='), worker.indexOf('export default function activate'))
 const make = new Function('setInterval', 'loadConfig', stripTypeScriptTypes(source) +
   '\nreturn {routeTask, registerManaged, connect: fn => {autoCli = fn}}')
 
@@ -79,4 +79,47 @@ test('串行、持久化、换窗防循环、工作区隔离、回执丢失不�
   assert.equal(calls.length,n)
   await request({action:'stop'})
   assert.equal(value,null)
+})
+
+test('协作对话只绑定已确认的当前项目，初始化不计轮，未释放时阻止换窗', async () => {
+  let request, tick, value, args, current='w', workers=[], entries=[]
+  const api=make(fn=>{tick=fn},async()=>({roles:[{agent:'codex',label:'只读验收',model:'demo',effort:'low'}]}))
+  api.connect(async a=>{
+    if(a[1]==='list') return {worktrees:['w','b'].map(id=>({id,path:'/'+id,hostId:'local'}))}
+    if(a[1]==='models') return {models:[{id:'demo',efforts:[{value:'low'}]}]}
+    if(a[1]==='launch') {
+      args=a
+      entries=[{kind:'message',role:'user',text:a.at(-1)},{kind:'message',role:'assistant',text:'已就绪'}]
+      return {worktreeId:'w',outcome:{kind:'structured',sessionId:'chat'},prompt:{delivery:'submit'}}
+    }
+    if(a[1]==='show') return {places:[{kind:'chat',state:'done',worktreeId:'w',orcaSessionId:'chat'}]}
+    if(a[1]==='read') return {entries,state:'done',orcaSessionId:'chat'}
+    if(a[1]==='worker-list') return {workers}
+    throw Error('unexpected command')
+  })
+  api.registerManaged({
+    host:{has:()=>true,call:async()=>({workspaceId:current})},
+    panels:{handle:(_,fn)=>{request=fn}},
+    storage:{get:async k=>k==='managed-chat-v1'?structuredClone(value):null,set:async(_,s)=>{value=structuredClone(s)}}
+  })
+  assert.equal((await request({action:'active'})).data.id,'w')
+  const q={action:'start',workspace:'w',role:'captain',follow:true,limit:1,text:''}
+  current='b'
+  assert.equal((await request(q)).ok,false)
+  assert.equal(args,undefined)
+  current='w'
+  assert.equal((await request(q)).ok,true)
+  assert.match(args.at(-1),/worker-release/)
+  await tick()
+  assert.equal(value.turns,0)
+  entries.push({kind:'message',role:'user',text:'验收'},{kind:'message',role:'assistant',text:'验收通过'})
+  workers=[{workspace:'w',terminalState:'active'}]
+  await tick()
+  assert.equal(value.handoffs,0)
+  workers[0].terminalState='released'
+  await tick()
+  assert.equal(value.handoffs,1)
+  assert.match(args.at(-1),/验收通过/)
+  await tick()
+  assert.equal(value.turns,0)
 })

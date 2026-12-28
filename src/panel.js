@@ -1559,81 +1559,151 @@
   })();
 
   // 实际派发与剪贴板模式独立。
-  const box = $('managedBox');
-  const space = $('managedSpace');
-  const strategy = $('managedRole');
-  const limitInput = $('managedLimit');
-  const managedStatus = $('managedStatus');
-  let managedBusy = false;
-  let managedId = '';
+  let chain = null;
+  let captain = true;
+  let follow = true;
+  let projects = [];
+  let focused = null;
+  let busyManaged = false;
+  let epoch = 0;
+  const space = $('managedSpace'), strategy = $('managedRole'), limitInput = $('managedLimit');
+  const message = $('managedStatus');
+  const task = $('managedTask');
   async function control(action, fields = {}) {
-    const res = await orcaApi.plugin.request('managed.control', { action, ...fields });
-    if (!res?.ok) throw new Error(res?.error || '未收到宿主回执，请核对会话');
-    return res.data;
+    const r = await orcaApi.plugin.request('managed.control',{action,...fields});
+    if (!r?.ok) throw new Error(r?.error || '未收到宿主回执，请核对会话');
+    return r.data;
   }
-  function displayChain(s) {
-    const phase = { running: '执行中', ready: '待命', pending: '待核对', paused: '已暂停' }[s?.phase] || '未托管';
-    $('managedBadge').textContent = phase;
-    if (s && (managedId !== s.id || !managedId || space.value !== s.workspace)) {
-      limitInput.value = s.limit;
-      space.value = s.workspace;
+  function strategies() {
+    const prior = strategy.value || readCache('managed-role');
+    const roles = state.roles.filter(r=>r.enabled !== false);
+    strategy.replaceChildren(new Option('Codex · 自动选择思考档位','codex-auto'),new Option('按下方角色分工匹配','roles'),
+      ...roles.map(r=>new Option(r.label+' · '+r.agent,r.id)));
+    if ([...strategy.options].some(o=>o.value === prior)) strategy.value = prior;
+  }
+  function showProjects() {
+    const picked = chain?.workspace || (follow ? focused?.id : space.value);
+    const rows = projects.slice();
+    if (focused && !rows.some(w=>w.id===focused.id)) rows.unshift(focused);
+    if (picked && !rows.some(w=>w.id===picked)) rows.push({id:picked,path:picked});
+    const opts = rows.map(w=>{
+      const name = w.path.split(/[\\/]/).pop();
+      const opt = new Option(w.path,w.id);
+      if (w.id===picked) opt.textContent = (chain ? '已绑定 · ' : follow ? '当前 · ' : '') + name;
+      opt.title = w.path;
+      return opt;
+    });
+    space.replaceChildren(new Option(focused ? '跟随当前项目' : '请选择项目…',''), ...opts);
+    space.value = picked || '';
+    space.title = rows.find(w=>w.id===picked)?.path || '请手动选择项目';
+  }
+  function drawManaged(s) {
+    const before = chain;
+    chain = s || null;
+    if (chain) {
+      captain = !!chain.captain;
+      limitInput.value = chain.limit;
     }
-    managedId = s?.id || '';
-    space.disabled = !!s;
-    $('managedRotate').disabled = s?.phase !== 'ready';
-    $('managedStop').disabled = !s;
-    $('managedStart').disabled = ['pending','running'].includes(s?.phase);
-    managedStatus.textContent = s ? [
-      s.label + ' · ' + s.agent + ' / ' + s.model + ' · ' + s.effort,
-      '本窗 ' + s.turns + ' 轮 · 已换窗 ' + s.handoffs + ' 次 · ' + phase,
-      s.error
-    ].filter(Boolean).join('\n') : '请选择工作区，启动后仅托管此任务链。';
+    if (before && !chain) follow = true;
+    if (before?.workspace !== chain?.workspace) showProjects();
+    const locked = busyManaged || !!chain;
+    const running = ['pending','running'].includes(chain?.phase);
+    $('managedBadge').textContent = busyManaged ? '处理中' : ({running:'执行中',ready:'已就绪',pending:'待核对',paused:'已暂停'}[s?.phase] || '未启动');
+    $('managedBadge').classList.toggle('live',!!s && ['running','ready'].includes(s.phase));
+    space.disabled = limitInput.disabled = locked;
+    $('mcModes').hidden = !!s;
+    $('mcCaptain').setAttribute('aria-pressed',String(captain));
+    $('mcDirect').setAttribute('aria-pressed',String(!captain));
+    $('mcCaptain').disabled = $('mcDirect').disabled = busyManaged;
+    $('mcDirectFields').hidden = captain;
+    $('mcHint').textContent = captain ? (s ? '在协作对话里继续发任务。停止跟踪只关掉自动换窗。' :
+      '直接在新对话里说任务。主助手按角色分工，验收成功后释放临时助手。') :
+      '在下方提交给一个助手。同档继续对话，换档会开启新窗口。';
+    $('managedStart').hidden = !!s && captain;
+    $('managedStart').textContent = busyManaged ? '请稍候…' : captain ? '开启协作对话' : s ? '继续派发' : '执行任务';
+    $('managedStart').disabled = busyManaged || !space.value || running || (!captain && !task.value.trim());
+    $('mcActions').hidden = $('mcProgress').hidden = !s;
+    $('managedRotate').disabled = busyManaged || s?.phase !== 'ready';
+    $('managedStop').disabled = busyManaged;
+    $('mcLimitText').textContent = +limitInput.value ? limitInput.value + ' 轮后' : '已关闭';
+    if (s) {
+      $('mcAgent').textContent = s.model+' · '+s.effort;
+      $('mcCount').textContent = s.turns+(s.limit ? ' / '+s.limit : '')+' 轮';
+      $('mcBar').hidden = !s.limit;
+      $('mcBar').max = s.limit || 1;
+      $('mcBar').value = s.turns;
+    }
+    if (s?.error) message.textContent = s.error;
   }
-  function fillStrategies() {
-    const prev = strategy.value || readCache('managed-role');
-    strategy.replaceChildren(new Option('Codex · 自动分档','codex-auto'), new Option('按已启用角色自动路由','roles'));
-    for (const r of state.roles.filter(r=>r.enabled !== false)) strategy.add(new Option(r.label + ' · ' + r.agent,r.id));
-    if ([...strategy.options].some(o=>o.value === prev)) strategy.value = prev;
-  }
-  async function refreshManaged(init = false) {
-    if (managedBusy) return;
+  async function syncManaged(initial=false) {
+    if (busyManaged) return;
+    const stamp=++epoch;
     try {
-      if (init) {
-        fillStrategies();
-        const spaces = await control('spaces');
-        space.replaceChildren(new Option('请选择工作区',''), ...spaces.map(w=>new Option(w.path,w.id)));
-        managedId = '';
+      const s=await control('status');
+      if (message.textContent.includes('activation')) message.textContent='';
+      if (stamp!==epoch) return;
+      if (initial || !projects.length) {
+        const rows=await control('spaces');
+        if (stamp!==epoch) return;
+        projects=rows;
+        if (!s && !follow) showProjects();
       }
-      const s = await control('status');
-      if (!managedBusy) displayChain(s);
-    } catch (e) { managedStatus.textContent = e.message; }
+      if (!s && follow) {
+        const w=await control('active').catch(()=>null);
+        if (stamp!==epoch) return;
+        if (initial || w?.id!==focused?.id || !space.value) {
+          focused=w;
+          if (!w && !message.textContent) message.textContent='请先选择项目，启动后会锁定该项目。';
+          else if (w && message.textContent.startsWith('请先选择项目') || message.textContent.includes('activation')) message.textContent='';
+          showProjects();
+        }
+      }
+      drawManaged(s);
+    } catch(e) { if(stamp===epoch) message.textContent=e.message; }
   }
-  void refreshManaged();
-  box.addEventListener('toggle', () => { if (box.open) refreshManaged(true); });
-  strategy.addEventListener('focus', fillStrategies);
-  setInterval(() => { if (!document.hidden && !managedBusy && (managedId || space.disabled)) refreshManaged(); }, 5000);
+  strategies();
+  strategy.addEventListener('focus',strategies);
+  space.onchange=()=>{ follow=!space.value; message.textContent=''; showProjects(); drawManaged(chain); if(follow) void syncManaged(); };
+  limitInput.oninput=()=>{ if(limitInput.checkValidity() && limitInput.value) writeCache('managed-limit',+limitInput.value); drawManaged(chain); };
+  limitInput.value=readCache('managed-limit') ?? 25;
+  task.oninput=()=>drawManaged(chain);
+  for (const id of ['mcDirect','mcCaptain']) $(id).onclick=()=>{
+    captain=id==='mcCaptain';
+    message.textContent='';
+    if (!captain) strategies();
+    drawManaged(chain);
+  };
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden) void syncManaged(true);});
+  void syncManaged(true);
+  setInterval(()=>{if(!document.hidden && !space.matches(':focus') && (chain || (follow && (focused || !projects.length)))) void syncManaged();},5000);
   for (const [id,action] of [['managedStart','start'],['managedRotate','rotate'],['managedStop','stop']]) {
-    $(id).addEventListener('click', async () => {
-      if (managedBusy) return;
-      managedBusy = true;
-      const task = $('managedTask');
-      const text = task.value;
-      managedStatus.textContent = '正在核对会话…';
+    $(id).onclick=async()=>{
+      if (busyManaged) return;
+      if(action==='start' && (!limitInput.value || !limitInput.checkValidity())) {
+        $('mcOptions').open=true;
+        message.textContent='请输入 0 到 30 的整数。';
+        return;
+      }
+      const text=captain ? '' : task.value;
+      const expected=chain?.id || '';
+      ++epoch;
+      busyManaged=true;
+      drawManaged(chain);
+      message.textContent='';
       try {
-        const s = await control(action, action === 'start' ? {
-          expected:managedId,
-          workspace:space.value, role:strategy.value, text, limit:limitInput.valueAsNumber
-        } : {expected:managedId});
-        if (action === 'start') {
-          if (task.value === text) task.value = '';
+        const s=await control(action,action==='start' ? {workspace:space.value,follow:!chain&&follow,
+          role:captain?'captain':strategy.value,text,limit:limitInput.valueAsNumber,expected} : {expected});
+        if(action==='start' && !captain) {
+          if(text===task.value) task.value='';
           writeCache('managed-role',strategy.value);
         }
-        displayChain(s);
-      } catch (e) {
-        try { displayChain(await control('status')); } catch {}
-        managedStatus.textContent = e.message;
-      } finally { managedBusy = false; }
-    });
+        drawManaged(s);
+        if(action==='stop') message.textContent='已停止跟踪，原对话仍保留。';
+      } catch(e) {
+        try {drawManaged(await control('status'));} catch {}
+        message.textContent=e.message;
+      } finally { busyManaged=false; drawManaged(chain); if(!chain && follow) void syncManaged(); }
+    };
   }
 
   const budgetKey = 'yeye-router:budget-v1';

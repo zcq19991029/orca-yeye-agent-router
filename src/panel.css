@@ -2724,13 +2724,50 @@ html[data-theme="light"] .hero-upd-btn.state-updating {
 #budgetTip { flex: 1 0 100%; color: var(--muted); line-height: 1.55; }
 .budget-tools [hidden] { display: none; }
 
-#managedBox { padding: 9px 11px; border: 1px solid var(--border); border-radius: 12px; font-size: 12px; }
-#managedBox summary { cursor: pointer; font-weight: 600; }
-#managedBadge { float: right; color: var(--muted); font-weight: 400; }
-.managed-body { display: grid; grid-template-columns: minmax(0,1fr); gap: 9px; margin-top: 12px; }
-.managed-body select { display: block; width: 100%; margin-top: 4px; }
-.managed-body option { color: CanvasText; background: Canvas; }
-.managed-limit, .managed-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-#managedLimit { width: 70px; margin-left: auto; }
-#managedStatus { overflow-wrap: anywhere; white-space: pre-line; line-height: 1.5; }
-.managed-note { font-size: 11px; line-height: 1.55; color: var(--muted); }
+#managedBox {
+  display: grid; grid-template-columns: minmax(0,1fr); gap: 10px;
+  border-radius: 16px; padding: 14px; margin-bottom: 12px;
+  border: 1px solid color-mix(in srgb,var(--acc) 29%,var(--border));
+  background: linear-gradient(135deg,rgba(99,102,241,.13),transparent 75%),var(--card);
+  color: var(--ink); font-size: 12px;
+}
+#managedBox [hidden], #managedStatus:empty { display: none !important; }
+.mc-head, .mc-space, .mc-modes, .mc-actions { display:flex; align-items:center; gap:8px; min-width:0; }
+.mc-head svg { color:color-mix(in srgb,var(--acc) 60%,var(--ink)); }
+.mc-head strong { font-size: 15px; letter-spacing: .3px; }
+#managedBadge { margin-left:auto; color:var(--muted); font-size:11px; }
+#managedBadge::before { content:""; display:inline-block; width:6px; height:6px; border-radius:50%; margin-right:5px; background:currentColor; vertical-align:2px; }
+#managedBadge.live::before { background:var(--ok); }
+.mc-space { color:var(--muted); white-space:nowrap; }
+#managedBox select, #managedBox textarea, #managedBox input {
+  background:var(--input-bg); color:var(--ink); border:1px solid var(--border-strong);
+  min-width:0; border-radius:8px; padding:7px; font:inherit; box-sizing:border-box;
+}
+#managedBox option { background:Canvas; color:CanvasText; }
+#managedSpace { flex:1; text-overflow:ellipsis; }
+.mc-modes { background:var(--input-bg); border-radius:10px; padding:3px; gap:3px; }
+#managedBox button { font:inherit; font-weight:600; color:var(--muted); background:transparent; border:none; border-radius:8px; padding:7px 4px; cursor:pointer; flex:1; }
+#managedBox button[aria-pressed="true"] { color:var(--ink); background:color-mix(in srgb,var(--acc) 20%,var(--card-hover)); box-shadow:inset 0 0 0 1px var(--border-strong); }
+#managedBox button:not(:disabled):hover { filter:brightness(1.13); color:var(--ink); }
+#managedBox #managedStart { background:linear-gradient(110deg,#5456dc,#426edf); color:white; font-size:13px; padding:10px; border-radius:10px; }
+#managedBox button:disabled { opacity:.5; cursor:default; }
+#managedBox :focus-visible { outline:2px solid var(--acc2); outline-offset:2px; }
+#mcHint, #mcOptions p, #managedStatus { line-height:1.6; color:var(--muted); overflow-wrap:anywhere; margin:0; }
+#managedStatus { color:var(--ink); }
+#mcDirectFields { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; }
+#managedTask { resize:vertical; min-height:68px; }
+#mcProgress { display:grid; grid-template-columns:1fr auto; align-items:center; gap:6px; font-size:11px; }
+#mcBar { grid-column:1/-1; width:100%; height:5px; accent-color:var(--acc); }
+#mcAgent { overflow-wrap:anywhere; }
+#mcCount, #mcLimitText { color:var(--muted); }
+#managedBox .mc-actions button { border:1px solid var(--border-strong); color:var(--ink); }
+#mcOptions, .mc-copy { font-size:11px; color:var(--muted); }
+#mcOptions summary, .mc-copy summary { cursor:pointer; padding:2px 0; }
+#mcLimitText { float:right; }
+#managedLimit { width:64px; margin:7px 4px; }
+.mc-copy .budget-tools { padding:8px 0; }
+#paneDispatch .hero-actions .btn, #zoneSplit .zone-cta-bar .btn, #zonePrompts #addCustomModeBtn {
+  background:var(--card) !important; border:1px solid var(--border-strong) !important;
+  box-shadow:none !important; color:var(--ink) !important; border-radius:9px !important;
+}
+#paneDispatch .hero-actions .btn:hover, #zoneSplit .zone-cta-bar .btn:hover, #zonePrompts #addCustomModeBtn:hover { background:var(--card-hover) !important; }
