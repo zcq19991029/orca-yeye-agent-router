@@ -2789,3 +2789,6 @@ html[data-theme="light"] .hero-upd-btn.state-updating {
 #managedBox .queue-tools .queue-danger, #managedBox #queueFeedback .queue-danger { color:var(--danger); }
 #queueFeedback:not(:empty) { margin-top:8px; overflow-wrap:anywhere; line-height:1.7; }
 #managedBox #queueFeedback button { margin-left:5px; }
+
+.queue-row.queue-sortable { flex-wrap:wrap; row-gap:5px; }
+.queue-sortable .queue-tools { width:100%; justify-content:flex-end; }

@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.28-0169'
+const LOCAL_PLUGIN_VERSION = '2026.12.28-0170'
 
 const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
   // HyperFrames 官方 10 个视频创作 Skills
@@ -2798,9 +2798,9 @@ function registerManaged(orca: OrcaWorkerApi) {
   let emptyQueue = ''
   async function run(q:any) {
     if (q.action === 'queueChange') {
-      if (!['cancel','pause','resume','stop'].includes(q.op) || !q.ticket || !q.workspace) throw new Error('无效的任务操作')
+      if (!['cancel','pause','resume','stop','up','down'].includes(q.op) || !q.ticket || !q.workspace) throw new Error('无效的任务操作')
       emptyQueue=''
-      return autoCli([workerGatePath(),'--change',q.workspace,q.ticket,q.op,q.dispatch || '-'],'node')
+      return autoCli([workerGatePath(),'--change',q.workspace,q.ticket,q.op,(['up','down'].includes(q.op)?q.neighbor:q.dispatch) || '-'],'node')
     }
     if (q.action === 'snapshot') {
       if (typeof q.workspace !== 'string' || !q.workspace) return []

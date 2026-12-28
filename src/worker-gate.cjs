@@ -191,6 +191,11 @@ function snapshot(dir,ws,cli=call) {
       } catch { items.push({...item,state:'unknown'}) }
     }
   }
+  const queue=items.filter(t=>t.state==='queued')
+  queue.forEach((t,i)=>{
+    t.up=queue[i-1]?.ticket
+    t.down=queue[i+1]?.ticket
+  })
   return items
 }
 function change(dir,ws,ticket,action,dispatch,cli=call) {
@@ -214,7 +219,18 @@ function change(dir,ws,ticket,action,dispatch,cli=call) {
     const row=db.prepare('SELECT w.pid,c.paused FROM waiting w JOIN controls c USING(ticket) WHERE w.ticket=? AND w.ws=?').get(ticket,ws)
     if(!row || !alive(row.pid)) return stale
     let message
-    if(action==='cancel'){
+    if(action==='up'||action==='down'){
+      const queue=db.prepare('SELECT w.* FROM waiting w LEFT JOIN controls c USING(ticket) WHERE ws=? AND COALESCE(c.paused,0)=0 ORDER BY seq').all(ws).filter(r=>alive(r.pid))
+      const i=queue.findIndex(r=>r.ticket===ticket)
+      const neighbor=queue[i+(action==='up'?-1:1)]
+      if(i<0 || !neighbor || neighbor.ticket!==dispatch) return stale
+      // Both positions stay inside this transaction. Paused rows keep their original slots.
+      const move=db.prepare('UPDATE waiting SET seq=? WHERE ws=? AND ticket=?')
+      move.run(0,ws,ticket)
+      move.run(queue[i].seq,ws,neighbor.ticket)
+      move.run(neighbor.seq,ws,ticket)
+      message='已调整至排队第 '+(action==='up'?i:i+2)+' 位。'
+    } else if(action==='cancel'){
       db.prepare('DELETE FROM waiting WHERE ticket=?').run(ticket)
       db.prepare('DELETE FROM controls WHERE ticket=?').run(ticket)
       message='已取消排队。'

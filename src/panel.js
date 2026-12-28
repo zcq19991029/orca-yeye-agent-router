@@ -1596,7 +1596,7 @@
       changingQueue=true;
       feedback.textContent='正在核对任务…';
       try {
-        const r=await control('queueChange',{workspace:project,ticket:t.ticket,dispatch:t.dispatch||'',op});
+        const r=await control('queueChange',{workspace:project,ticket:t.ticket,dispatch:t.dispatch||'',neighbor:t[op],op});
         if(project===space.value) feedback.textContent=t.title+' · '+r.message;
       } catch {
         if(project===space.value) feedback.textContent='操作未确认，请核对任务状态。';
@@ -1606,11 +1606,14 @@
       }
     }
     if(t.controllable) {
+      if(t.up) add('上移','up')
+      if(t.down) add('下移','down')
       if(t.state==='paused') add('恢复','resume');
       else add('暂停','pause');
       add('取消','cancel');
     } else if(['running','blocked'].includes(t.state)) add('终止','stop');
     else return;
+    if(t.up || t.down) row.classList.add('queue-sortable');
     row.append(tools);
   }
   async function refreshQueue() {
