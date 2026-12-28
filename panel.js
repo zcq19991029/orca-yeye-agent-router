@@ -1703,6 +1703,7 @@
   if (['1', '2', '3'].includes(savedBudget?.limit)) budgetLimit.value = savedBudget.limit;
   function syncBudget() {
     $('budgetTip').textContent = !captain ? '并发设置仅用于协作对话和复制指令。' : budgetMode.checked ? '简单任务直接做，大任务按需分工。' : '执行任务交给子代理，主助手负责验收。';
+    if (captain) $('budgetTip').textContent += ' 插件派工满额后自动排队。'
     $('copyBtn').title = budgetMode.checked ? '复制省额调度策略与已启用角色' : '复制标准派工指令与已启用角色';
   }
   syncBudget();

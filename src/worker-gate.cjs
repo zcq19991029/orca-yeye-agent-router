@@ -30,7 +30,14 @@ function parse(argv) {
   return {limit:Number(limit),args}
 }
 
-function run(argv,dir,cli=call) {
+function alive(pid) {
+  try { process.kill(pid,0); return true }
+  catch(e) { return e.code!=='ESRCH' }
+}
+
+function run(argv,dir,cli=call,wait=()=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,2500)) {
+  const immediate=argv[0]==='--no-wait'
+  if(immediate) argv=argv.slice(1)
   const recover=argv[0]==='--resolve-ticket'
   const {limit,args}=recover ? {} : parse(argv)
   const ws=cli(['worktree','current']).worktree
@@ -38,69 +45,104 @@ function run(argv,dir,cli=call) {
   mkdirSync(dir,{recursive:true,mode:0o700})
   const db=new DatabaseSync(join(dir,'slots.sqlite'))
   const ticket=randomUUID()
+  let queued=false
   try {
-    db.exec('PRAGMA busy_timeout=100000; CREATE TABLE IF NOT EXISTS slots(ticket TEXT PRIMARY KEY, ws TEXT NOT NULL, cap INTEGER NOT NULL, dispatch TEXT); BEGIN IMMEDIATE')
-    const slots=db.prepare('SELECT * FROM slots WHERE ws=?').all(ws.id)
-    if(recover) {
-      const row=slots.find(s=>s.ticket===argv[1] && !s.dispatch)
-      if(!row || argv.length!==3) throw Error('未找到本项目的待核对记录')
-      const id=argv[2]
-      if(id==='--confirmed-not-started') {
-        db.prepare('DELETE FROM slots WHERE ticket=?').run(row.ticket)
-      } else {
-        if(!/^ctx_[a-z0-9_-]+$/i.test(id)) throw Error('请提供经过核对的派工编号')
-        const r=cli(['orchestration','worker-show','--dispatch',id])
-        if(r.workspace!==ws.id || r.dispatchId!==id || slots.some(s=>s.dispatch===id)) throw Error('无法关联此任务')
-        db.prepare('UPDATE slots SET dispatch=? WHERE ticket=?').run(id,row.ticket)
-      }
-      db.exec('COMMIT')
-      return {ok:true,reconciled:true}
-    }
-    const live=new Set()
-    let cap=limit
-    for(const row of slots) {
-      if(!row.dispatch) {
-        live.add(row.ticket)
-      } else {
-        const r=cli(['orchestration','worker-show','--dispatch',row.dispatch])
-        if(r.dispatchId!==row.dispatch || r.workspace!==ws.id) throw Error('任务归属未确认')
-        if(r.terminalState!=='released' && r.stage!=='settled') live.add(row.dispatch)
-        if(!live.has(row.dispatch)) {
+    db.exec('PRAGMA busy_timeout=100000; CREATE TABLE IF NOT EXISTS slots(ticket TEXT PRIMARY KEY, ws TEXT NOT NULL, cap INTEGER NOT NULL, dispatch TEXT); CREATE TABLE IF NOT EXISTS waiting(seq INTEGER PRIMARY KEY, ws TEXT NOT NULL, ticket TEXT UNIQUE, pid INTEGER NOT NULL)')
+    for (;;) {
+      db.exec('BEGIN IMMEDIATE')
+      const slots=db.prepare('SELECT * FROM slots WHERE ws=?').all(ws.id)
+      if(recover) {
+        const row=slots.find(s=>s.ticket===argv[1] && !s.dispatch)
+        if(!row || argv.length!==3) throw Error('未找到本项目的待核对记录')
+        const id=argv[2]
+        if(id==='--confirmed-not-started') {
           db.prepare('DELETE FROM slots WHERE ticket=?').run(row.ticket)
+        } else {
+          if(!/^ctx_[a-z0-9_-]+$/i.test(id)) throw Error('请提供经过核对的派工编号')
+          const r=cli(['orchestration','worker-show','--dispatch',id])
+          if(r.workspace!==ws.id || r.dispatchId!==id || slots.some(s=>s.dispatch===id)) throw Error('无法关联此任务')
+          db.prepare('UPDATE slots SET dispatch=? WHERE ticket=?').run(id,row.ticket)
+        }
+        db.exec('COMMIT')
+        return {ok:true,reconciled:true}
+      }
+      const line=db.prepare('SELECT * FROM waiting WHERE ws=? ORDER BY seq').all(ws.id)
+      const ahead=[]
+      for(const row of line) {
+        if(row.ticket===ticket) break
+        if(alive(row.pid)) ahead.push(row)
+        else db.prepare('DELETE FROM waiting WHERE ticket=?').run(row.ticket)
+      }
+      function park(reason) {
+        if(!queued) db.prepare('INSERT INTO waiting(ws,ticket,pid) VALUES(?,?,?)').run(ws.id,ticket,process.pid)
+        db.exec('COMMIT')
+        if(!queued) console.error(JSON.stringify({code:'QUEUED',position:ahead.length+1,...reason}))
+        queued=true
+        wait()
+      }
+      if(ahead.length) {
+        if(immediate) { db.exec('COMMIT'); return {ok:false,code:'LIMIT_REACHED',ahead:ahead.length} }
+        park({})
+        continue
+      }
+      const live=new Set()
+      let cap=limit
+      for(const row of slots) {
+        if(!row.dispatch) {
+          live.add(row.ticket)
+        } else {
+          const r=cli(['orchestration','worker-show','--dispatch',row.dispatch])
+          if(r.dispatchId!==row.dispatch || r.workspace!==ws.id) throw Error('任务归属未确认')
+          if(r.terminalState!=='released' && r.stage!=='settled') live.add(row.dispatch)
+          if(!live.has(row.dispatch)) {
+            db.prepare('DELETE FROM slots WHERE ticket=?').run(row.ticket)
+            continue
+          }
+        }
+        cap=Math.min(cap,row.cap)
+      }
+      // Also count workers started outside this gate that Orca exposes to this caller.
+      let cursor
+      do {
+        const page=cli(['orchestration','worker-list','--full',...(cursor?['--cursor',cursor]:[])])
+        if(!Array.isArray(page.workers) || (page.page?.hasMore && !page.page.nextCursor)) throw Error('任务列表不完整')
+        for(const w of page.workers) {
+          if(w.resource?.worktreeId===ws.id && w.terminalState!=='released' && w.projection?.stage?.detail!=='settled') live.add(w.dispatchId)
+        }
+        cursor=page.page?.nextCursor
+      } while(cursor)
+      if(live.size>=cap) {
+        if(!immediate) {
+          park({active:live.size,limit:cap,pending:slots.filter(s=>!s.dispatch).map(s=>s.ticket)})
           continue
         }
+        db.exec('COMMIT')
+        return {ok:false,code:'LIMIT_REACHED',active:live.size,limit:cap,pending:slots.filter(s=>!s.dispatch).map(s=>s.ticket)}
       }
-      cap=Math.min(cap,row.cap)
-    }
-    // Also count workers started outside this gate that Orca exposes to this caller.
-    let cursor
-    do {
-      const page=cli(['orchestration','worker-list','--full',...(cursor?['--cursor',cursor]:[])])
-      if(!Array.isArray(page.workers) || (page.page?.hasMore && !page.page.nextCursor)) throw Error('任务列表不完整')
-      for(const w of page.workers) {
-        if(w.resource?.worktreeId===ws.id && w.terminalState!=='released' && w.projection?.stage?.detail!=='settled') live.add(w.dispatchId)
-      }
-      cursor=page.page?.nextCursor
-    } while(cursor)
-    if(live.size>=cap) {
+      if(queued && cli(['worktree','current']).worktree?.id!==ws.id) throw Error('工作区已改变，取消排队')
+      db.prepare('DELETE FROM waiting WHERE ticket=?').run(ticket)
+      db.prepare('INSERT INTO slots VALUES(?,?,?,NULL)').run(ticket,ws.id,limit)
       db.exec('COMMIT')
-      return {ok:false,code:'LIMIT_REACHED',active:live.size,limit:cap,pending:slots.filter(s=>!s.dispatch).map(s=>s.ticket)}
+      queued=false
+      // Serialize the launch receipt with inspection to avoid counting the same dispatch twice.
+      db.exec('BEGIN IMMEDIATE')
+      // A crash or ambiguous start must not silently give back a possibly occupied slot.
+      try {
+        const result=cli(['orchestration','worker-start','--worktree','current',...args])
+        if(!result.dispatchId || result.workspace!==ws.id) throw Error('派工未确认')
+        db.prepare('UPDATE slots SET dispatch=? WHERE ticket=?').run(result.dispatchId,ticket)
+        db.exec('COMMIT')
+        return {ok:true,dispatchId:result.dispatchId,taskId:result.taskId,runId:result.runId,limit:cap}
+      } catch {
+        return {ok:false,code:'START_UNCONFIRMED',ticket,message:'请核对 Worker 列表，禁止重复派发'}
+      }
     }
-    db.prepare('INSERT INTO slots VALUES(?,?,?,NULL)').run(ticket,ws.id,limit)
-    db.exec('COMMIT')
-    // Serialize the launch receipt with inspection to avoid counting the same dispatch twice.
-    db.exec('BEGIN IMMEDIATE')
-    // A crash or ambiguous start must not silently give back a possibly occupied slot.
+  } finally {
     try {
-      const result=cli(['orchestration','worker-start','--worktree','current',...args])
-      if(!result.dispatchId || result.workspace!==ws.id) throw Error('派工未确认')
-      db.prepare('UPDATE slots SET dispatch=? WHERE ticket=?').run(result.dispatchId,ticket)
-      db.exec('COMMIT')
-      return {ok:true,dispatchId:result.dispatchId,taskId:result.taskId,runId:result.runId,limit:cap}
-    } catch {
-      return {ok:false,code:'START_UNCONFIRMED',ticket,message:'请核对 Worker 列表，禁止重复派发'}
-    }
-  } finally { db.close() }
+      if(db.isTransaction) db.exec('ROLLBACK')
+      if(queued) db.prepare('DELETE FROM waiting WHERE ticket=?').run(ticket)
+    } finally { db.close() }
+  }
 }
 module.exports={run}
 if(require.main===module) {

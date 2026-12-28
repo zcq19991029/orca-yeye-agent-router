@@ -20,7 +20,7 @@ Orca 右侧边栏插件。自动探测本机已安装的 Agent（Codex / Antigra
 
 新版协作对话和新复制的指令要求使用安装目录中的 src/worker-gate.cjs（Node 24）。已开启的旧对话不会自动更新指令。入口按本机工作区计数，SQLite 跨进程记录预留名额与任务编号，不保存任务正文。活动任务存在时沿用较低的上限。入口还会计入 Orca 返回的当前范围内其他活动任务。不同 Run 的原生直启任务可能不可见。
 
-- LIMIT_REACHED 退出码 3，未启动任务。等已有任务完成后再提交，不会自动排队。
+- 满额默认按工作区先进先出排队。QUEUED 表示已进入等待，队首约每 2.5 秒检查一次，空位出现后自动派工。等待期间保留原命令进程，勿重复提交。任务正文不落盘，进程退出或电脑重启后等待项失效，后续请求会跳过。需要立即拒绝时可在并发数字前加 --no-wait，满额返回 LIMIT_REACHED 和退出码 3。
 - START_UNCONFIRMED 代表启动结果不明，保留名额。先用 orca orchestration worker-list 核对正确的 Run。仅在人工核对后，从原项目目录运行 node "<脚本路径>" --resolve-ticket <预留编号> <dispatchId> 关联真实任务。确认未启动时才可用 --confirmed-not-started 代替 dispatchId。
 - Orca 1.4.324 的 Chat Worker 不触发已测试的 agent.launch.before 和 agent.prompt.before。插件没有全局拦截能力，不应将入口限流用作账号额度保证。
 
