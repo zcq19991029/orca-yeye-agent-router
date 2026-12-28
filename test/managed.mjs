@@ -1,0 +1,82 @@
+// Node 24 · node --test test/managed.mjs · 不启动真实会话
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { stripTypeScriptTypes } from 'node:module'
+
+const worker = readFileSync(new URL('../src/worker.ts', import.meta.url), 'utf8')
+const source = worker.slice(worker.indexOf('const AUTO_KEY ='), worker.indexOf('export default function activate'))
+const make = new Function('setInterval', 'loadConfig', stripTypeScriptTypes(source) +
+  '\nreturn {routeTask, registerManaged, connect: fn => {autoCli = fn}}')
+
+test('任务分档、禁用角色与用户设置的强度下限', () => {
+  const {routeTask} = make()
+  for (const [text,level] of [['只读检索','low'],['新增下载','medium'],['修改 UI','high'],['后端接口','high'],['架构终审','xhigh']]) {
+    assert.equal(routeTask(text, [], 'codex-auto').effort,level)
+  }
+  const roles = [{id:'light',effort:'high',agent:'codex',model:'test',label:'检索'}]
+  assert.equal(routeTask('只读检索',roles,'roles').effort,'high')
+  roles[0].enabled = false
+  assert.throws(()=>routeTask('只读检索',roles,'roles'))
+})
+
+test('串行、持久化、换窗防循环、工作区隔离、回执丢失不重派', async () => {
+  let value = null, tick, request, seq = 0, fail = false, state = 'done', entries = []
+  const api = make(fn=>{ tick = fn }, async()=>({roles:[]}))
+  const boot = () => api.registerManaged({
+    panels:{handle:(_,fn)=>{request=fn}},
+    storage:{get:async()=>structuredClone(value),set:async(_,s)=>{value=structuredClone(s)}}
+  })
+  const calls = []
+  api.connect(async args=>{
+    const [cmd,op] = args
+    const param = flag => args[args.indexOf(flag)+1]
+    if (cmd === 'worktree') return {worktrees:[{hostId:'local',id:'w',path:'example'}]}
+    if (op === 'models') return {models:[{id:'demo',efforts:['low','medium','high','xhigh'].map(value=>({value}))}]}
+    if (op === 'show') return {places:[{state,kind:'chat',worktreeId:'w',orcaSessionId:String(seq)}]}
+    if (op === 'read') return {state,entries,orcaSessionId:String(seq)}
+    assert(['launch','send'].includes(op))
+    calls.push(args)
+    if (fail) throw Error('失联')
+    if (op === 'launch') { seq++; entries=[] }
+    entries.push({kind:'message',role:'user',text:param(op==='launch'?'--prompt':'--text')},
+      {kind:'message',role:'assistant',text:'回执'+calls.length})
+    return {worktreeId:'w',outcome:{kind:'structured',sessionId:String(seq)},prompt:{delivery:'submit'}}
+  })
+  const start = (opt={})=>request({action:'start',workspace:'w',role:'codex-auto',limit:2,text:'检索',...opt})
+  boot()
+  assert.equal((await start({workspace:'remote'})).ok,false)
+  const pair = await Promise.all([start(),start()])
+  assert.equal(pair.filter(r=>r.ok).length,1)
+  state='working'
+  await tick()
+  assert.equal((await request({action:'rotate'})).ok,false)
+  state='done'
+  boot()
+  await new Promise(resolve=>setImmediate(resolve))
+  await tick()
+  assert.equal(value.turns,1)
+  assert.equal((await start()).ok,true)
+  await tick()
+  assert.deepEqual(calls.map(c=>c[1]),['launch','send','launch'])
+  assert.match(calls[2].at(-1),/回执2/)
+  await tick()
+  await tick()
+  assert.equal(value.turns,0)
+  assert.equal(seq,2)
+  assert.equal((await start({text:'架构评审',limit:0})).data.effort,'xhigh')
+  await tick()
+  assert.equal(seq,3)
+  assert.equal((await request({action:'rotate',expected:'old'})).ok,false)
+  assert.equal((await request({action:'rotate'})).ok,true)
+  assert.equal(seq,4)
+  await tick()
+  fail=true
+  assert.equal((await start()).ok,false)
+  const n=calls.length
+  await tick()
+  assert.equal((await start()).ok,false)
+  assert.equal(calls.length,n)
+  await request({action:'stop'})
+  assert.equal(value,null)
+})

@@ -1558,6 +1558,84 @@
     window.addEventListener('scroll', hidePreviewNow, true);
   })();
 
+  // 实际派发与剪贴板模式独立。
+  const box = $('managedBox');
+  const space = $('managedSpace');
+  const strategy = $('managedRole');
+  const limitInput = $('managedLimit');
+  const managedStatus = $('managedStatus');
+  let managedBusy = false;
+  let managedId = '';
+  async function control(action, fields = {}) {
+    const res = await orcaApi.plugin.request('managed.control', { action, ...fields });
+    if (!res?.ok) throw new Error(res?.error || '未收到宿主回执，请核对会话');
+    return res.data;
+  }
+  function displayChain(s) {
+    const phase = { running: '执行中', ready: '待命', pending: '待核对', paused: '已暂停' }[s?.phase] || '未托管';
+    $('managedBadge').textContent = phase;
+    if (s && (managedId !== s.id || !managedId || space.value !== s.workspace)) {
+      limitInput.value = s.limit;
+      space.value = s.workspace;
+    }
+    managedId = s?.id || '';
+    space.disabled = !!s;
+    $('managedRotate').disabled = s?.phase !== 'ready';
+    $('managedStop').disabled = !s;
+    $('managedStart').disabled = ['pending','running'].includes(s?.phase);
+    managedStatus.textContent = s ? [
+      s.label + ' · ' + s.agent + ' / ' + s.model + ' · ' + s.effort,
+      '本窗 ' + s.turns + ' 轮 · 已换窗 ' + s.handoffs + ' 次 · ' + phase,
+      s.error
+    ].filter(Boolean).join('\n') : '请选择工作区，启动后仅托管此任务链。';
+  }
+  function fillStrategies() {
+    const prev = strategy.value || readCache('managed-role');
+    strategy.replaceChildren(new Option('Codex · 自动分档','codex-auto'), new Option('按已启用角色自动路由','roles'));
+    for (const r of state.roles.filter(r=>r.enabled !== false)) strategy.add(new Option(r.label + ' · ' + r.agent,r.id));
+    if ([...strategy.options].some(o=>o.value === prev)) strategy.value = prev;
+  }
+  async function refreshManaged(init = false) {
+    if (managedBusy) return;
+    try {
+      if (init) {
+        fillStrategies();
+        const spaces = await control('spaces');
+        space.replaceChildren(new Option('请选择工作区',''), ...spaces.map(w=>new Option(w.path,w.id)));
+        managedId = '';
+      }
+      const s = await control('status');
+      if (!managedBusy) displayChain(s);
+    } catch (e) { managedStatus.textContent = e.message; }
+  }
+  void refreshManaged();
+  box.addEventListener('toggle', () => { if (box.open) refreshManaged(true); });
+  strategy.addEventListener('focus', fillStrategies);
+  setInterval(() => { if (!document.hidden && !managedBusy && (managedId || space.disabled)) refreshManaged(); }, 5000);
+  for (const [id,action] of [['managedStart','start'],['managedRotate','rotate'],['managedStop','stop']]) {
+    $(id).addEventListener('click', async () => {
+      if (managedBusy) return;
+      managedBusy = true;
+      const task = $('managedTask');
+      const text = task.value;
+      managedStatus.textContent = '正在核对会话…';
+      try {
+        const s = await control(action, action === 'start' ? {
+          expected:managedId,
+          workspace:space.value, role:strategy.value, text, limit:limitInput.valueAsNumber
+        } : {expected:managedId});
+        if (action === 'start') {
+          if (task.value === text) task.value = '';
+          writeCache('managed-role',strategy.value);
+        }
+        displayChain(s);
+      } catch (e) {
+        try { displayChain(await control('status')); } catch {}
+        managedStatus.textContent = e.message;
+      } finally { managedBusy = false; }
+    });
+  }
+
   const budgetKey = 'yeye-router:budget-v1';
   const savedBudget = readCache(budgetKey);
   const budgetMode = $('budgetMode');

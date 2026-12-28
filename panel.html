@@ -106,13 +106,29 @@
                 <span class="btn-label">新建自定义任务</span>
               </button>
             </div>
+            <details id="managedBox">
+              <summary>自动调度 <span id="managedBadge">未托管</span></summary>
+              <div class="managed-body">
+                <label>本机工作区<select id="managedSpace" class="field-input"></select></label>
+                <label>派工策略<select id="managedRole" class="field-input"></select></label>
+                <label class="managed-limit">自动换窗轮数<input type="number" id="managedLimit" min="0" max="30" value="25" class="field-input"></label>
+                <textarea class="field-textarea" rows="3" maxlength="4000" id="managedTask" placeholder="输入任务，提交后直接在所选工作区执行" aria-label="托管任务"></textarea>
+                <div class="managed-actions">
+                  <button type="button" class="btn btn-primary" id="managedStart">自动派发</button>
+                  <button type="button" class="kickoff-tpl-chip" id="managedRotate">立即换窗</button>
+                  <button type="button" class="kickoff-tpl-chip" id="managedStop">解除托管</button>
+                </div>
+                <output id="managedStatus" aria-live="polite"></output>
+                <div class="managed-note">单会话串行。检索用低档，常规实现用中档，视觉和后端用高档，架构终审用超高档。换档或达阈值时自动新开会话，带入最近回执。轮数随派发保存，0 关闭定期换窗。解除托管保留原窗口。</div>
+              </div>
+            </details>
             <div class="budget-tools">
               <label class="budget-toggle"><span class="switch"><input id="budgetMode" type="checkbox"><span class="switch-track"></span></span>省额调度</label>
               <select id="budgetLimit" aria-label="并发上限" hidden>
                 <option value="1">串行</option><option value="2" selected>最多 2 路</option><option value="3">最多 3 路</option>
               </select>
               <button type="button" class="kickoff-tpl-chip" id="handoffBtn" title="复制收尾指令，完成交接后手动新建会话"><span class="btn-label">换窗交接</span></button>
-              <div id="budgetTip" hidden>主会话请手动选低思考。按需派工，批次验收或 25～30 轮后交接。仅影响复制的指令。</div>
+              <div id="budgetTip" hidden>仅用于复制协作指令。要自动选档和换窗，请展开上方「自动调度」。</div>
             </div>
             <section id="rolesBox" class="roles-zone" aria-label="子代理分工">
               <div id="rolesList" class="roles-list"></div>

@@ -2723,3 +2723,14 @@ html[data-theme="light"] .hero-upd-btn.state-updating {
 #handoffBtn { margin-left: auto; }
 #budgetTip { flex: 1 0 100%; color: var(--muted); line-height: 1.55; }
 .budget-tools [hidden] { display: none; }
+
+#managedBox { padding: 9px 11px; border: 1px solid var(--border); border-radius: 12px; font-size: 12px; }
+#managedBox summary { cursor: pointer; font-weight: 600; }
+#managedBadge { float: right; color: var(--muted); font-weight: 400; }
+.managed-body { display: grid; grid-template-columns: minmax(0,1fr); gap: 9px; margin-top: 12px; }
+.managed-body select { display: block; width: 100%; margin-top: 4px; }
+.managed-body option { color: CanvasText; background: Canvas; }
+.managed-limit, .managed-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+#managedLimit { width: 70px; margin-left: auto; }
+#managedStatus { overflow-wrap: anywhere; white-space: pre-line; line-height: 1.5; }
+.managed-note { font-size: 11px; line-height: 1.55; color: var(--muted); }
