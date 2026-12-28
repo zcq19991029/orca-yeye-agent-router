@@ -26,6 +26,22 @@
     <!-- ========== TAB 1: 派活与提示词 ========== -->
     <div id="paneDispatch" class="tab-pane">
       <header class="hero-card lg-glass" data-lg-refract data-lg-bend="14">
+        <!-- 顶部主按钮区：新窗口开局用的两个同级按钮 -->
+        <div class="action-bar hero-actions">
+          <button id="copyScaffoldPromptBtn" type="button" class="btn btn-violet btn-duo" data-orig-label="项目架构初始化" title="复制「项目架构初始化」提示词：用于一个全新的空工作区，由 AI 询问你并补齐项目规则 AGENTS.md 和交接记录 SESSION-STATE.md。本插件不创建任何文件夹、不假设固定路径。">
+            <span class="btn-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 12v4"/><path d="M10 14h4"/></svg>
+            </span>
+            <span class="btn-label">项目架构初始化</span>
+          </button>
+          <button id="copyStarterPromptBtn" type="button" class="btn btn-sky btn-duo" data-orig-label="开局通用提示词" title="复制「开局通用提示词」：用于已经有规则文件和交接文档的项目，新窗口接手继续做或开始新任务前先读规则、定位文件、确认范围。">
+            <span class="btn-ico" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h4a2 2 0 0 1 2 2v4"/><path d="M21 4l-8 8"/><path d="M9 20H5a2 2 0 0 1-2-2v-4"/><path d="M3 20l8-8"/><path d="M12 3v3"/><path d="M12 18v3"/></svg>
+            </span>
+            <span class="btn-label">开局通用提示词</span>
+          </button>
+        </div>
+
         <div class="dispatch-panel">
           <div class="hub-zone" id="zoneSplit">
             <div class="hub-zone-head">
@@ -60,22 +76,6 @@
             <button type="button" id="handoffBtn" title="复制交接指令，发送后手动换窗"><span aria-hidden="true" class="btn-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span><span class="btn-label">复制交接词</span></button>
           </div>
         </section>
-        </div>
-
-        <!-- 顶部主按钮区：新窗口开局用的两个同级按钮 -->
-        <div class="action-bar hero-actions">
-          <button id="copyScaffoldPromptBtn" type="button" class="btn btn-violet btn-duo" data-orig-label="项目架构初始化" title="复制「项目架构初始化」提示词：用于一个全新的空工作区，由 AI 询问你并补齐项目规则 AGENTS.md 和交接记录 SESSION-STATE.md。本插件不创建任何文件夹、不假设固定路径。">
-            <span class="btn-ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 12v4"/><path d="M10 14h4"/></svg>
-            </span>
-            <span class="btn-label">项目架构初始化</span>
-          </button>
-          <button id="copyStarterPromptBtn" type="button" class="btn btn-sky btn-duo" data-orig-label="开局通用提示词" title="复制「开局通用提示词」：用于已经有规则文件和交接文档的项目，新窗口接手继续做或开始新任务前先读规则、定位文件、确认范围。">
-            <span class="btn-ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 4h4a2 2 0 0 1 2 2v4"/><path d="M21 4l-8 8"/><path d="M9 20H5a2 2 0 0 1-2-2v-4"/><path d="M3 20l8-8"/><path d="M12 3v3"/><path d="M12 18v3"/></svg>
-            </span>
-            <span class="btn-label">开局通用提示词</span>
-          </button>
         </div>
 
         <section class="dispatch-hub lg-glass" id="dispatchHub" aria-label="派活与提示词">
