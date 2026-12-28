@@ -1,6 +1,6 @@
 # 夜夜 Agent 工作台 · 当前状态
 
-更新时间 2026-12-28 21:48（Asia/Shanghai）
+更新时间 2026-12-28 22:07（Asia/Shanghai）
 
 ## 1. 现在做到哪
 
@@ -9,7 +9,8 @@
 ## 2. 已验证 ✅ / 未验证 ⚠️
 
 - ✅ 0170 排队任务上移、下移，SQLite 事务校验相邻任务和工作区。模拟派工 A/B/C 改序后 C/B/A，jsdom 点击测试通过。原运行的 14 个 Worker 均已 released。
-- ⚠️ 未用新付费任务实测改序。本机 Codex 模型目录 6.3 Astra 默认 272000、最大 872000、有效比例 95%。未更改配置。
+- ✅ 0170 真实子代理改序补位实测（并发上限 1，Codex `gpt-6.2-sol` `low`）：A（`ctx_ea6ef14d4f20` @ 6.6s）启动后，B、C 依次入队（position 1、2）；执行 `--change ... up` 将 C 上移至第 1 位并确认快照变为 C(1)→B(2)；依次释放后真实补位启动顺序为 **A → C（`ctx_a7db4094d07a` @ 78.7s）→ B（`ctx_fb99dfff4f3d` @ 150.9s）**。3 个 Worker 均已 `released` / `exited`，最终队列快照为 `[]`（说明：实测时 Codex 账号触发 `usageLimitReached`，通过 `worker-stop` + `worker-release` 推进补位，队列调度、改序与清理全链路验证通过）。
+- ⚠️ 本机 Codex 模型目录 6.3 Astra 默认 272000、最大 872000、有效比例 95%。未更改配置。
 
 - ✅ 0169 真实派工脚本验证排队暂停、恢复、取消（CANCELLED）；ctx_7f3164c202ec 终止后 stopped / released / exited。真实面板查看按钮，jsdom 模拟点击与确认。
 - ⚠️ 运行中无法原地暂停。旧排队进程没有控制标志，禁止误取消。
