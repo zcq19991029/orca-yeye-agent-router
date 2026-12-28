@@ -1,0 +1,115 @@
+// Node 24. Each invocation belongs to the calling Orca chat, never impersonate another coordinator.
+const { DatabaseSync } = require('node:sqlite')
+const { spawnSync } = require('node:child_process')
+const { randomUUID } = require('node:crypto')
+const { join } = require('node:path')
+const { homedir } = require('node:os')
+const { mkdirSync } = require('node:fs')
+
+function call(args) {
+  const p = spawnSync('orca', [...args,'--json'], {
+    encoding:'utf8', windowsHide:true, timeout:90000, maxBuffer:8*1024*1024
+  })
+  let r
+  try { r=JSON.parse(p.stdout) } catch {}
+  if (p.status!==0 || !r?.ok) throw Error('无法确认 Orca '+args.slice(0,2).join(' ')+' 的结果')
+  return r.result
+}
+
+function parse(argv) {
+  const [limit,...args]=argv
+  if (!/^[123]$/.test(limit)) throw Error('并发上限必须为 1～3')
+  const fields=new Map()
+  for(let i=0;i<args.length;i+=2) {
+    const key=args[i], value=args[i+1]
+    if(!['--agent','--model','--effort','--spec','--task-title'].includes(key) ||
+      fields.has(key) || !value?.trim() || value.startsWith('--')) throw Error('非法或重复的派工参数')
+    fields.set(key,value)
+  }
+  for(const required of ['--agent','--model','--spec']) if(!fields.has(required)) throw Error('缺少 '+required)
+  return {limit:Number(limit),args}
+}
+
+function run(argv,dir,cli=call) {
+  const recover=argv[0]==='--resolve-ticket'
+  const {limit,args}=recover ? {} : parse(argv)
+  const ws=cli(['worktree','current']).worktree
+  if(!ws?.id || ws.hostId!=='local') throw Error('请在本机项目目录中运行')
+  mkdirSync(dir,{recursive:true,mode:0o700})
+  const db=new DatabaseSync(join(dir,'slots.sqlite'))
+  const ticket=randomUUID()
+  try {
+    db.exec('PRAGMA busy_timeout=100000; CREATE TABLE IF NOT EXISTS slots(ticket TEXT PRIMARY KEY, ws TEXT NOT NULL, cap INTEGER NOT NULL, dispatch TEXT); BEGIN IMMEDIATE')
+    const slots=db.prepare('SELECT * FROM slots WHERE ws=?').all(ws.id)
+    if(recover) {
+      const row=slots.find(s=>s.ticket===argv[1] && !s.dispatch)
+      if(!row || argv.length!==3) throw Error('未找到本项目的待核对记录')
+      const id=argv[2]
+      if(id==='--confirmed-not-started') {
+        db.prepare('DELETE FROM slots WHERE ticket=?').run(row.ticket)
+      } else {
+        if(!/^ctx_[a-z0-9_-]+$/i.test(id)) throw Error('请提供经过核对的派工编号')
+        const r=cli(['orchestration','worker-show','--dispatch',id])
+        if(r.workspace!==ws.id || r.dispatchId!==id || slots.some(s=>s.dispatch===id)) throw Error('无法关联此任务')
+        db.prepare('UPDATE slots SET dispatch=? WHERE ticket=?').run(id,row.ticket)
+      }
+      db.exec('COMMIT')
+      return {ok:true,reconciled:true}
+    }
+    const live=new Set()
+    let cap=limit
+    for(const row of slots) {
+      if(!row.dispatch) {
+        live.add(row.ticket)
+      } else {
+        const r=cli(['orchestration','worker-show','--dispatch',row.dispatch])
+        if(r.dispatchId!==row.dispatch || r.workspace!==ws.id) throw Error('任务归属未确认')
+        if(r.terminalState!=='released' && r.stage!=='settled') live.add(row.dispatch)
+        if(!live.has(row.dispatch)) {
+          db.prepare('DELETE FROM slots WHERE ticket=?').run(row.ticket)
+          continue
+        }
+      }
+      cap=Math.min(cap,row.cap)
+    }
+    // Also count workers started outside this gate that Orca exposes to this caller.
+    let cursor
+    do {
+      const page=cli(['orchestration','worker-list','--full',...(cursor?['--cursor',cursor]:[])])
+      if(!Array.isArray(page.workers) || (page.page?.hasMore && !page.page.nextCursor)) throw Error('任务列表不完整')
+      for(const w of page.workers) {
+        if(w.resource?.worktreeId===ws.id && w.terminalState!=='released' && w.projection?.stage?.detail!=='settled') live.add(w.dispatchId)
+      }
+      cursor=page.page?.nextCursor
+    } while(cursor)
+    if(live.size>=cap) {
+      db.exec('COMMIT')
+      return {ok:false,code:'LIMIT_REACHED',active:live.size,limit:cap,pending:slots.filter(s=>!s.dispatch).map(s=>s.ticket)}
+    }
+    db.prepare('INSERT INTO slots VALUES(?,?,?,NULL)').run(ticket,ws.id,limit)
+    db.exec('COMMIT')
+    // Serialize the launch receipt with inspection to avoid counting the same dispatch twice.
+    db.exec('BEGIN IMMEDIATE')
+    // A crash or ambiguous start must not silently give back a possibly occupied slot.
+    try {
+      const result=cli(['orchestration','worker-start','--worktree','current',...args])
+      if(!result.dispatchId || result.workspace!==ws.id) throw Error('派工未确认')
+      db.prepare('UPDATE slots SET dispatch=? WHERE ticket=?').run(result.dispatchId,ticket)
+      db.exec('COMMIT')
+      return {ok:true,dispatchId:result.dispatchId,taskId:result.taskId,runId:result.runId,limit:cap}
+    } catch {
+      return {ok:false,code:'START_UNCONFIRMED',ticket,message:'请核对 Worker 列表，禁止重复派发'}
+    }
+  } finally { db.close() }
+}
+module.exports={run}
+if(require.main===module) {
+  try {
+    const result=run(process.argv.slice(2),join(homedir(),'.orca','yeye-agent-router','admission'))
+    console.log(JSON.stringify(result))
+    if(!result.ok) process.exitCode=result.code==='LIMIT_REACHED'?3:2
+  } catch(e) {
+    console.error(JSON.stringify({ok:false,code:'GATE_ERROR',message:e.message}))
+    process.exitCode=1
+  }
+}

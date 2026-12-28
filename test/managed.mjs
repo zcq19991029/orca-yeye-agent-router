@@ -6,7 +6,7 @@ import { stripTypeScriptTypes } from 'node:module'
 
 const worker = readFileSync(new URL('../src/worker.ts', import.meta.url), 'utf8')
 const source = worker.match(/^const STORAGE_KEY = .*$/m)[0] + '\n' + worker.slice(worker.indexOf('const AUTO_KEY ='), worker.indexOf('export default function activate'))
-const make = new Function('setInterval', 'loadConfig', stripTypeScriptTypes(source) +
+const make = new Function('setInterval', 'loadConfig', 'const workerGatePath=()=>"worker-gate.cjs";'+stripTypeScriptTypes(source) +
   '\nreturn {routeTask, registerManaged, connect: fn => {autoCli = fn}}')
 
 test('任务分档、禁用角色与用户设置的强度下限', () => {
@@ -114,6 +114,7 @@ test('协作对话只绑定已确认的当前项目，初始化不计轮，未�
   const brief=(await request({...q,action:'brief'})).data.split('\n').slice(1).join('\n')
   assert.ok(args.at(-1).includes(brief))
   assert.match(brief,/标准调度/)
+  assert.ok(brief.includes('worker-gate.cjs" 3 --agent'))
   assert.match(brief,/同时运行 3 个 Worker/)
   assert.match(brief,/每 1 轮/)
   assert.doesNotMatch(brief,/禁用/)

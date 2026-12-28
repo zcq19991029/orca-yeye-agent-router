@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.28-0165'
+const LOCAL_PLUGIN_VERSION = '2026.12.28-0166'
 
 const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
   // HyperFrames 官方 10 个视频创作 Skills
@@ -2588,6 +2588,19 @@ function writeSystemClipboard(text: string): Promise<{ ok: boolean; error?: stri
 
 
 // Only manage chats launched through this panel. No shell interpolation or transcript logging.
+function workerGatePath(): string {
+  for (const root of resolvePluginsDataRoots()) {
+    const folder = path.join(root,'..','plugins','zcq19991029.yeye-agent-router')
+    try {
+      const hash = fs.readFileSync(path.join(folder,'current'),'utf8').trim()
+      if (!/^[a-f0-9]{64}$/.test(hash)) continue
+      const file = path.join(folder, hash, 'src', 'worker-gate.cjs')
+      if (fs.statSync(file).isFile()) return file
+    } catch { /* try another installed location */ }
+  }
+  throw new Error('未找到插件限流脚本，请更新插件后重新启动协作')
+}
+
 const AUTO_KEY = 'managed-chat-v1'
 const tiers = ['low', 'medium', 'high', 'xhigh', 'max', 'ultra', 'persistent']
 type Plan = { agent: string; model: string; effort: string; label: string }
@@ -2694,7 +2707,8 @@ function captainBrief(roles:RoleRoute[], policy:DispatchPolicy, limit:number) {
     limit ? '每 '+limit+' 轮完成当前批次后整理交接摘要，保留进度、决策、验证证据和未结事项。若没有插件跟踪，请提示手动换窗。' : '不按固定轮数换窗。',
     '仅使用当前项目，遵守项目规则和用户权限。按顺序匹配启用的角色（名称、Agent、模型、思考档位、范围），以用户明确选择为先。没有合适角色时说明原因并询问。配置数据：'+JSON.stringify(routes),
     '只读检索 low、常规实现 medium、视觉或后端 high、架构终审 xhigh。保留角色要求的更高档。先用 orca agent models 核验模型和档位，不支持时说明，不擅自降档。',
-    '委派必须使用 orca orchestration worker-start --worktree current --agent <id> --model <id> --effort <level> --spec <完整任务> --json。不要用 agent launch 或 --keep-open。只派必要任务，同文件串行，不嵌套派工。',
+    '只允许在本项目根目录使用插件派工入口：node "' + workerGatePath() + '" ' + policy.parallel + ' --agent <id> --model <id> --effort <level> --spec <完整任务>。必须使用给定上限。不要直接调用原生启动命令或嵌套派工。',
+    'LIMIT_REACHED 表示尚未启动，等待一个在途任务完成后再派，不轮询。其他错误先核对任务，不要盲目重发。入口依赖 Node 24，缺失时报告阻塞。',
     '等待 worker_done。收到后检查本次 dispatch 的结果和证据。仅对自己本次派发、成功验收且未要求保留的 Worker，使用 orca orchestration worker-show --dispatch <id> --json 核对。若 terminalState 为 reclaimable，立即执行 orca orchestration worker-release --dispatch <id> --json，确认 released 和归档回执。已释放不重复操作。失败、阻塞、用户保留的窗口不关闭。',
     '简报结果和验证证据，列出未释放的任务及原因。不要归档主会话、其他窗口或删除文件。'
   ].join('\n')
