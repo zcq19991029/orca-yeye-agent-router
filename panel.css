@@ -2707,3 +2707,19 @@ html[data-theme="light"] .hero-upd-btn.state-updating {
   justify-content: space-between;
   gap: 8px;
 }
+
+.budget-tools, .budget-toggle { display: flex; align-items: center; gap: 7px; }
+.budget-tools { flex-wrap: wrap; font-size: 12px; }
+.budget-toggle { cursor: pointer; font-weight: 600; }
+.budget-tools select {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 3px;
+}
+.budget-tools select option { color: CanvasText; background: Canvas; }
+#handoffBtn { margin-left: auto; }
+#budgetTip { flex: 1 0 100%; color: var(--muted); line-height: 1.55; }
+.budget-tools [hidden] { display: none; }
