@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync, rmSync} from 'node:fs'
+import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import gate from '../src/worker-gate.cjs'
@@ -41,7 +41,12 @@ test('工作区并发、跨进程状态、异常回执与恢复', t=>{
   gate.run(['--resolve-ticket',pending.ticket,'--confirmed-not-started'],dir,cli)
   uncertain=false
   assert.equal(start().ok,true)
-  assert.throws(()=>start(4))
+  ws='five'
+  for(let i=0;i<5;i++) assert.equal(start(5).ok,true)
+  assert.equal(start(5).code,'LIMIT_REACHED')
+  for(const n of [0,-1,1.2,'NaN','9007199254740992']) assert.throws(()=>start(n))
+  ws='more'
+  assert.equal(start(12).limit,12)
 })
 
 test('排队进程退出后跳过空位，满额时不重复启动',async t=>{
@@ -179,4 +184,16 @@ test('上移下移改变实际派发顺序，跳过暂停任务并拒绝过期�
     })
   })
   assert.deepEqual(started,['C','B','A'])
+})
+
+test('上下文标记只核对指定文件，变化可见，缺失、越界及目录返回空',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'yeye-stamp-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const file=join(dir,'demo.txt')
+  writeFileSync(file,'one')
+  const [first]=gate.stamps(dir,['demo.txt'])
+  assert.ok(first)
+  assert.deepEqual(gate.stamps(dir,['demo.txt','missing','../demo.txt',file,'.']),[first,null,null,null,null])
+  writeFileSync(file,'second')
+  assert.notEqual(gate.stamps(dir,['demo.txt'])[0],first)
 })

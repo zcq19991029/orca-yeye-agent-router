@@ -18,7 +18,7 @@ function call(args) {
 
 function parse(argv) {
   const [limit,...args]=argv
-  if (!/^[123]$/.test(limit)) throw Error('并发上限必须为 1～3')
+  if (!/^[1-9][0-9]*$/.test(limit) || !Number.isSafeInteger(Number(limit))) throw Error('并发路数须为正整数')
   const fields=new Map()
   for(let i=0;i<args.length;i+=2) {
     const key=args[i], value=args[i+1]
@@ -242,11 +242,31 @@ function change(dir,ws,ticket,action,dispatch,cli=call) {
     return {ok:true,result:{ok:true,message}}
   } finally {db.close()}
 }
-module.exports={run,snapshot,change}
+// Compare only metadata for explicitly named files. Never read file contents or persist paths.
+function stamps(root,files) {
+  const {lstatSync}=require('node:fs')
+  const {isAbsolute}=require('node:path')
+  if (!files.length) throw Error('请指定项目内相对路径')
+  return files.map(file=>{
+    const parts=file.split(/[\\/]/)
+    if (isAbsolute(file) || parts.some(p=>!p || p==='..' || p.includes(':'))) return null
+    let location=root
+    try {
+      let stat
+      for (const part of parts) {
+        location=join(location,part)
+        stat=lstatSync(location,{bigint:true})
+        if (stat.isSymbolicLink()) return null
+      }
+      return stat.isFile() ? [stat.size,stat.mtimeNs,stat.ctimeNs].map(n=>n.toString(36)).join('.') : null
+    } catch { return null }
+  })
+}
+module.exports={run,snapshot,change,stamps}
 if(require.main===module) {
   try {
     const dir=join(homedir(),'.orca','yeye-agent-router','admission')
-    const result=process.argv[2]==='--change'?change(dir,...process.argv.slice(3,7)):process.argv[2]==='--snapshot'?{ok:true,result:snapshot(dir,process.argv[3])}:run(process.argv.slice(2),dir)
+    const result=process.argv[2]==='--stamps'?{ok:true,result:stamps(process.cwd(),process.argv.slice(3))}:process.argv[2]==='--change'?change(dir,...process.argv.slice(3,7)):process.argv[2]==='--snapshot'?{ok:true,result:snapshot(dir,process.argv[3])}:run(process.argv.slice(2),dir)
     console.log(JSON.stringify(result))
     if(!result.ok) process.exitCode=result.code==='LIMIT_REACHED'?3:2
   } catch(e) {

@@ -159,9 +159,9 @@
             : primary;
     const effOf = (agent, level) => (agent === 'opencode' ? 'auto' : level);
 
-    const primaryPro = pickConcreteModel(primary, 'pro') || 'gemini-4-neon';
-    const coderPro = pickConcreteModel(coder, 'pro') || 'gpt-6.3-astra';
-    const liteFast = pickConcreteModel(liteAgent, 'fast') || 'deepseek-v4-flash';
+    const primaryPro = pickConcreteModel(primary, 'pro') || 'auto';
+    const coderPro = pickConcreteModel(coder, 'pro') || 'auto';
+    const liteFast = pickConcreteModel(liteAgent, 'fast') || 'auto';
     const liteEff = liteAgent === 'dsh' ? 'off' : 'auto';
 
     return [
@@ -171,7 +171,7 @@
         desc: '架构/UI审美/后端走强模型，简单业务低思考，验收执行走轻量',
         roles: [
           { id: 'complex', label: '复杂任务 / 架构复核', agent: primary, model: primaryPro, effort: effOf(primary, 'medium'), scope: '架构设计、跨模块复杂排错、方案评审', enabled: true },
-          { id: 'ui_design', label: 'UI 审美 / 生图 / 视觉复刻', agent: coder, model: coderPro, effort: effOf(coder, 'medium'), scope: 'UI 设计与审美调整、配色排版微动效、生图及视觉复刻（先 Codex 生图，Codex/Antigravity 复刻；禁止降级）', enabled: true },
+          { id: 'ui_design', label: 'UI 审美 / 生图 / 视觉复刻', agent: coder, model: coderPro, effort: effOf(coder, 'medium'), scope: '网页、桌面软件、插件、移动端和平板的界面与交互、设计系统、组件、响应式布局、配色排版、动效、生图与视觉复刻', enabled: true },
           { id: 'backend', label: '后端核心 / 接口与数据', agent: coder, model: coderPro, effort: effOf(coder, 'medium'), scope: '后端业务逻辑、API 接口、数据库与状态机实现', enabled: true },
           { id: 'medium', label: '简单业务实现', agent: primary, model: primaryPro, effort: effOf(primary, 'low'), scope: '逻辑清晰的单点功能补齐、常规小需求（不含视觉审美）', enabled: true },
           { id: 'light', label: '验收测试 / 机械执行', agent: liteAgent, model: liteFast, effort: liteEff, scope: '无需思考、代码检索、机械替换、跑测试、简单验收与命令执行', enabled: true }
@@ -183,7 +183,7 @@
         desc: '全线高推理，适合大型重构与高难度视觉攻坚',
         roles: [
           { id: 'complex', label: '复杂任务 / 架构复核', agent: primary, model: primaryPro, effort: effOf(primary, 'high'), scope: '架构设计、跨模块复杂排错、方案评审', enabled: true },
-          { id: 'ui_design', label: 'UI 审美 / 生图 / 视觉复刻', agent: coder, model: coderPro, effort: effOf(coder, 'high'), scope: 'UI 设计与审美调整、配色排版微动效、生图及视觉复刻（先 Codex 生图，Codex/Antigravity 复刻；禁止降级）', enabled: true },
+          { id: 'ui_design', label: 'UI 审美 / 生图 / 视觉复刻', agent: coder, model: coderPro, effort: effOf(coder, 'high'), scope: '网页、桌面软件、插件、移动端和平板的界面与交互、设计系统、组件、响应式布局、配色排版、动效、生图与视觉复刻', enabled: true },
           { id: 'backend', label: '后端核心 / 接口与数据', agent: coder, model: coderPro, effort: effOf(coder, 'high'), scope: '后端业务逻辑、API 接口、数据库与状态机实现', enabled: true },
           { id: 'medium', label: '简单业务实现', agent: primary, model: primaryPro, effort: effOf(primary, 'medium'), scope: '逻辑清晰的单点功能补齐、常规小需求（不含视觉审美）', enabled: true },
           { id: 'light', label: '验收测试 / 机械执行', agent: liteAgent, model: liteFast, effort: liteEff, scope: '无需思考、代码检索、机械替换、跑测试、简单验收与命令执行', enabled: true }
@@ -195,7 +195,7 @@
         desc: '仅保留 UI 审美与核心架构强模型，其余下沉轻量',
         roles: [
           { id: 'complex', label: '复杂任务 / 架构复核', agent: primary, model: primaryPro, effort: effOf(primary, 'low'), scope: '架构设计、跨模块复杂排错、方案评审', enabled: true },
-          { id: 'ui_design', label: 'UI 审美 / 生图 / 视觉复刻', agent: coder, model: coderPro, effort: effOf(coder, 'low'), scope: 'UI 设计与审美调整、配色排版微动效、生图及视觉复刻（禁止降级）', enabled: true },
+          { id: 'ui_design', label: 'UI 审美 / 生图 / 视觉复刻', agent: coder, model: coderPro, effort: effOf(coder, 'low'), scope: '网页、桌面软件、插件、移动端和平板的界面与交互、设计系统、组件、响应式布局、配色排版、动效、生图与视觉复刻', enabled: true },
           { id: 'backend', label: '后端核心 / 接口与数据', agent: coder, model: coderPro, effort: effOf(coder, 'low'), scope: '后端业务逻辑、API 接口、数据库与状态机实现', enabled: true },
           { id: 'medium', label: '简单业务实现', agent: liteAgent, model: liteFast, effort: liteEff, scope: '逻辑清晰的单点功能补齐、常规小需求（不含视觉审美）', enabled: true },
           { id: 'light', label: '验收测试 / 机械执行', agent: liteAgent, model: liteFast, effort: liteEff, scope: '无需思考、代码检索、机械替换、跑测试、简单验收与命令执行', enabled: true }
@@ -289,7 +289,7 @@
     };
   }
 
-  // 手动复制与协作对话使用同一份策略和角色分工。
+  // 仅生成指令，不接管用户的对话。
   function composeMultiAgentBrief() {
     return control('brief', sharedSettings());
   }
@@ -297,8 +297,7 @@
   function sharedSettings() {
     return {
       roles: state.roles.filter(r=>r && r.enabled !== false),
-      policy: { parallel: Number(budgetLimit.value) },
-      limit: limitInput.valueAsNumber
+      policy: { parallel: Number(budgetLimit.value) }
     };
   }
 
@@ -391,11 +390,14 @@
       if (prefix) modelLabel = `${prefix} ${modelLabel}`;
     }
     const effStr = r.effort && r.effort !== 'auto' && !isEffortUnsupported(r.agent, r.model) ? ` · ${r.effort}` : '';
-    return `${modelLabel}${effStr}`;
+    const missing=state.env.agents.length && !state.env.agents.some(a=>a.id===r.agent);
+    return (missing ? '未探测到该助手 · ' : '') + modelLabel + effStr;
   }
 
   function renderRoles() {
     $('roleCount').textContent = '已启用 ' + state.roles.filter(r => r.enabled !== false).length + ' / ' + state.roles.length;
+    syncBudget();
+    strategies();
     const container = $('rolesList');
     container.innerHTML = state.roles
       .map((r) => {
@@ -1542,28 +1544,17 @@
     window.addEventListener('scroll', hidePreviewNow, true);
   })();
 
-  // 实际派发与剪贴板模式独立。
-  let chain = null;
-  let captain = true;
-  let follow = true;
-  let projects = [];
-  let focused = null;
-  let busyManaged = false;
-  let epoch = 0;
-  const space = $('managedSpace'), strategy = $('managedRole'), limitInput = $('managedLimit');
-  const message = $('managedStatus');
-  const task = $('managedTask');
+  let activeId = '', locating = false;
+  const strategy = $('managedRole');
   async function control(action, fields = {}) {
     const r = await orcaApi.plugin.request('managed.control',{action,...fields});
     if (!r?.ok) throw new Error(r?.error || '未收到宿主回执，请核对会话');
     return r.data;
   }
   function strategies() {
-    const prior = strategy.value || readCache('managed-role');
-    const roles = state.roles.filter(r=>r.enabled !== false);
-    strategy.replaceChildren(new Option('Codex · 自动选择思考档位','codex-auto'),new Option('按下方角色分工匹配','roles'),
-      ...roles.map(r=>new Option(r.label+' · '+r.agent,r.id)));
-    if ([...strategy.options].some(o=>o.value === prior)) strategy.value = prior;
+    const prior = strategy.value;
+    strategy.replaceChildren(...state.roles.filter(r=>r.enabled!==false).map(r=>new Option(r.label+' · '+r.agent,r.id)));
+    if ([...strategy.options].some(o=>o.value===prior)) strategy.value=prior;
   }
   let queueBusy = false, queueProject = '';
   let changingQueue=false;
@@ -1578,7 +1569,7 @@
       b.setAttribute('aria-label',label+' '+t.title);
       if(op==='stop'||op==='cancel') b.className='queue-danger';
       b.onclick=async()=>{
-        if(changingQueue || project!==space.value) return;
+        if(changingQueue || project!==activeId) return;
         if(op==='stop'||op==='cancel'){
           const yes=document.createElement('button'),no=document.createElement('button');
           yes.type=no.type='button';
@@ -1593,14 +1584,14 @@
       tools.append(b);
     }
     async function apply(op) {
-      if(changingQueue || project!==space.value) return;
+      if(changingQueue || project!==activeId) return;
       changingQueue=true;
       feedback.textContent='正在核对任务…';
       try {
         const r=await control('queueChange',{workspace:project,ticket:t.ticket,dispatch:t.dispatch||'',neighbor:t[op],op});
-        if(project===space.value) feedback.textContent=t.title+' · '+r.message;
+        if(project===activeId) feedback.textContent=t.title+' · '+r.message;
       } catch {
-        if(project===space.value) feedback.textContent='操作未确认，请核对任务状态。';
+        if(project===activeId) feedback.textContent='操作未确认，请核对任务状态。';
       } finally {
         changingQueue=false;
         void refreshQueue();
@@ -1618,20 +1609,20 @@
     row.append(tools);
   }
   async function refreshQueue() {
-    const project = space.value;
+    const project = activeId;
     const list = $('queueList'), counts = $('queueCounts');
     if (project !== queueProject) {
       queueProject = project;
       $('queueFeedback').replaceChildren();
       list.replaceChildren();
       $('queueTime').textContent='';
-      counts.textContent = project ? '读取中…' : '请选择项目';
+      counts.textContent = project ? '读取中…' : '不可用';
     }
     if (!project || changingQueue || queueBusy || document.hidden || $('paneDispatch').hidden) return;
     queueBusy = true;
     try {
       const tasks = await control('snapshot',{workspace:project});
-      if (project !== space.value) return;
+      if (project !== activeId) return;
       const running = tasks.filter(t=>t.state==='running').length;
       const queued = tasks.filter(t=>t.state==='queued').length;
       const paused = tasks.filter(t=>t.state==='paused').length;
@@ -1656,162 +1647,69 @@
       list.replaceChildren(...rows);
       $('queueTime').textContent = '仅显示本项目的插件派工 · '+new Date().toLocaleTimeString('zh-CN',{hour12:false});
     } catch {
-      if(project===space.value) {
+      if(project===activeId) {
         counts.textContent='读取失败';
         list.replaceChildren();
         $('queueTime').textContent='请检查 Node 24 和 Orca，稍后自动重试';
       }
     } finally { queueBusy=false; }
   }
-  setInterval(refreshQueue,3000);
-  document.addEventListener('visibilitychange',refreshQueue);
-  function showProjects() {
-    const picked = chain?.workspace || (follow ? focused?.id : space.value);
-    const rows = projects.slice();
-    if (focused && !rows.some(w=>w.id===focused.id)) rows.unshift(focused);
-    if (picked && !rows.some(w=>w.id===picked)) rows.push({id:picked,path:picked});
-    const opts = rows.map(w=>{
-      const name = w.path.split(/[\\/]/).pop();
-      const opt = new Option(w.path,w.id);
-      if (w.id===picked) opt.textContent = (chain ? '已绑定 · ' : follow ? '当前 · ' : '指定 · ') + name;
-      opt.title = w.path;
-      return opt;
-    });
-    space.replaceChildren(new Option(focused ? '跟随当前项目' : '请选择项目…',''), ...opts);
-    space.value = picked || '';
-    void refreshQueue();
-    space.title = (chain ? '已锁定本次任务的项目' : follow ? '跟随 Orca 当前选中的工作区，启动后锁定' : '已手动指定项目') + '\n' + (rows.find(w=>w.id===picked)?.path || '请手动选择项目');
-  }
-  function drawManaged(s) {
-    const before = chain;
-    chain = s || null;
-    if (chain) {
-      captain = !!chain.captain;
-      limitInput.value = chain.limit;
-    }
-    if (before && !chain) follow = true;
-    if (before?.workspace !== chain?.workspace) showProjects();
-    const locked = busyManaged || !!chain;
-    const running = ['pending','running'].includes(chain?.phase);
-    $('managedBadge').textContent = busyManaged ? '处理中' : ({running:'执行中',ready:'已就绪',pending:'待核对',paused:'已暂停'}[s?.phase] || '未启动');
-    $('managedBadge').classList.toggle('live',!!s && ['running','ready'].includes(s.phase));
-    space.disabled = limitInput.disabled = locked;
-    budgetLimit.disabled = busyManaged || !!s?.captain;
-    if (s?.captain && s.policy) {
-      budgetLimit.value = String(s.policy.parallel);
-      syncBudget();
-    }
-    $('mcModes').hidden = !!s;
-    $('mcCaptain').setAttribute('aria-pressed',String(captain));
-    $('mcDirect').setAttribute('aria-pressed',String(!captain));
-    $('mcCaptain').disabled = $('mcDirect').disabled = busyManaged;
-    $('mcDirectFields').hidden = captain;
-    syncBudget();
-    $('mcHint').textContent = captain ? (s ? '在协作对话里继续发任务。停止跟踪只关掉自动换窗。' :
-      '在新对话中说出任务。主助手按需分工，换窗时带入最近的回执。') :
-      '在下方提交给一个助手。同档继续对话，换档会开启新窗口。';
-    $('managedStart').hidden = !!s && captain;
-    $('managedStart').textContent = busyManaged ? '请稍候…' : captain ? '开启协作对话' : s ? '继续派发' : '执行任务';
-    $('managedStart').disabled = busyManaged || !space.value || running || (!captain && !task.value.trim());
-    $('mcActions').hidden = $('mcProgress').hidden = !s;
-    $('managedRotate').disabled = busyManaged || s?.phase !== 'ready';
-    $('managedStop').disabled = busyManaged;
-    $('mcLimitText').textContent = +limitInput.value ? limitInput.value + ' 轮后' : '已关闭';
-    if (s) {
-      $('mcAgent').textContent = s.model+' · '+s.effort;
-      $('mcCount').textContent = s.turns+(s.limit ? ' / '+s.limit : '')+' 轮';
-      $('mcBar').hidden = !s.limit;
-      $('mcBar').max = s.limit || 1;
-      $('mcBar').value = s.turns;
-    }
-    if (s?.error) message.textContent = s.error;
-  }
-  async function syncManaged(initial=false) {
-    if (busyManaged) return;
-    const stamp=++epoch;
+  async function followQueue() {
+    if (locating || document.hidden || $('paneDispatch').hidden) return;
+    locating=true;
     try {
-      const s=await control('status');
-      if (message.textContent.includes('activation')) message.textContent='';
-      if (stamp!==epoch) return;
-      if (initial || !projects.length) {
-        const rows=await control('spaces');
-        if (stamp!==epoch) return;
-        projects=rows;
-        if (!s && !follow) showProjects();
-      }
-      if (!s && follow) {
-        const w=await control('active').catch(()=>null);
-        if (stamp!==epoch) return;
-        if (initial || w?.id!==focused?.id || !space.value) {
-          focused=w;
-          if (!w && !message.textContent) message.textContent='请先选择项目，启动后会锁定该项目。';
-          else if (w && (message.textContent.startsWith('请先选择项目') || message.textContent.includes('activation'))) message.textContent='';
-          showProjects();
-        }
-      }
-      drawManaged(s);
-    } catch(e) { if(stamp===epoch) message.textContent=e.message; }
+      const w=await control('active').catch(()=>null);
+      activeId=w?.id || '';
+      $('queueWorkspace').textContent=activeId ? '当前项目 · '+w.path.split(/[\\/]/).pop() : '未识别本机项目，队列不可用。仍可复制指令。';
+      await refreshQueue();
+    } finally { locating=false; }
   }
-  strategies();
-  strategy.addEventListener('focus',strategies);
-  space.onchange=()=>{ follow=!space.value; message.textContent=''; showProjects(); drawManaged(chain); if(follow) void syncManaged(); };
-  limitInput.oninput=()=>{ if(limitInput.checkValidity() && limitInput.value) writeCache('managed-limit',+limitInput.value); drawManaged(chain); };
-  limitInput.value=readCache('managed-limit') ?? 25;
-  task.oninput=()=>drawManaged(chain);
-  for (const id of ['mcDirect','mcCaptain']) $(id).onclick=()=>{
-    captain=id==='mcCaptain';
-    message.textContent='';
-    if (!captain) strategies();
-    drawManaged(chain);
-  };
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden) void syncManaged(true);});
-  setInterval(()=>{if(!document.hidden && !(window.CSS?.supports('selector(:open)') && space.matches(':open')) && (chain || follow)) void syncManaged();},5000);
-  for (const [id,action] of [['managedStart','start'],['managedRotate','rotate'],['managedStop','stop']]) {
-    $(id).onclick=async()=>{
-      if (busyManaged) return;
-      if(action==='start' && (!limitInput.value || !limitInput.checkValidity())) {
-        $('mcOptions').open=true;
-        message.textContent='请输入 0 到 30 的整数。';
-        return;
-      }
-      const text=captain ? '' : task.value;
-      const expected=chain?.id || '';
-      ++epoch;
-      busyManaged=true;
-      drawManaged(chain);
-      message.textContent='';
-      try {
-        const s=await control(action,action==='start' ? {workspace:space.value,follow:!chain&&follow,
-          ...sharedSettings(),role:captain?'captain':strategy.value,text,expected} : {expected});
-        if(action==='start' && !captain) {
-          if(text===task.value) task.value='';
-          writeCache('managed-role',strategy.value);
-        }
-        drawManaged(s);
-        if(action==='stop') message.textContent='已停止跟踪，原对话仍保留。';
-      } catch(e) {
-        try {drawManaged(await control('status'));} catch {}
-        message.textContent=e.message;
-      } finally { busyManaged=false; drawManaged(chain); if(!chain && follow) void syncManaged(); }
-    };
-  }
+  setInterval(followQueue,3000);
+  document.addEventListener('visibilitychange',followQueue);
+  window.addEventListener('focus',followQueue);
+  void followQueue();
 
-  const budgetKey = 'yeye-router:budget-v1';
-  const savedBudget = readCache(budgetKey);
-  const budgetLimit = $('budgetLimit');
-  if (['1', '2', '3'].includes(savedBudget?.limit)) budgetLimit.value = savedBudget.limit;
+  const budgetKey='yeye-router:parallel-v2';
+  const budgetLimit=$('budgetLimit');
+  const custom=readCache(budgetKey);
+  let byRoles=!Number.isSafeInteger(custom) || custom<1;
+  if (!byRoles) budgetLimit.value=String(custom);
   function syncBudget() {
-    $('budgetTip').textContent = !captain ? '并发设置仅用于协作对话和复制指令。' : '简单任务直接做，大任务按需分工。插件派工满额后自动排队。';
+    const count=state.roles.filter(r=>r.enabled!==false).length;
+    if (byRoles) budgetLimit.value=count ? String(count) : '';
+    $('byRoles').setAttribute('aria-pressed',String(byRoles));
+    $('byRoles').textContent='按角色数 · '+count;
+    const valid=Number.isSafeInteger(budgetLimit.valueAsNumber) && budgetLimit.valueAsNumber>0;
+    $('budgetTip').textContent=!count ? '请展开角色分工，至少启用一个角色。' : !valid ? '请输入大于 0 的整数。' :
+      '按需派工，满额排队。并发越高，越可能重复读取、消耗额度或触发限流。修改后请重新复制发送。';
+    if (count && valid && state.env.agents.length && state.roles.some(r=>r.enabled!==false && !state.env.agents.some(a=>a.id===r.agent))) $('budgetTip').textContent+=' 有角色未探测到对应助手，请重扫或调整角色。';
+    $('copyBtn').disabled=$('directBtn').disabled=!valid || !count;
   }
-  syncBudget();
-  void syncManaged(true);
-  budgetLimit.addEventListener('change', () => {
+  budgetLimit.oninput=()=>{
+    byRoles=false;
     syncBudget();
-    writeCache(budgetKey, { limit: budgetLimit.value });
-  });
+    if (Number.isSafeInteger(budgetLimit.valueAsNumber) && budgetLimit.valueAsNumber>0) writeCache(budgetKey,budgetLimit.valueAsNumber);
+  };
+  $('byRoles').onclick=()=>{byRoles=true;writeCache(budgetKey,null);syncBudget()};
+  syncBudget();
+  $('summaryBtn').onclick=async()=>{
+    const text='【整理当前任务上下文】不新增派工。以已有摘要为基础，只补充本轮变化。按目标、已验证结论及相关文件位置和已有变更标记、未解决问题、下一步分段，标明哪些文件已改变需要复核。只保留后续会用到的信息，不含敏感数据、日志和代码全文。按项目规则允许的方式更新当前任务的状态记录，保留其他任务内容。未获写入权限时只在对话中给出摘要。';
+    const r=await orcaApi.plugin.request('clipboard.copy',{text}).catch(()=>null);
+    flashButton($('summaryBtn'),r?.ok?'已复制 ✓':'复制失败',r?.ok?'state-ok':'state-danger');
+  };
+  $('directBtn').onclick=async()=>{
+    const task=$('managedTask').value.trim(), btn=$('directBtn');
+    if (!task) return flashButton(btn,'请填写任务','state-danger');
+    const settings=sharedSettings();
+    settings.roles=settings.roles.filter(r=>r.id===strategy.value);
+    const brief=await control('brief',{...settings,single:true}).catch(()=>null);
+    if (!brief) return flashButton(btn,'请检查角色','state-danger');
+    const r=await orcaApi.plugin.request('clipboard.copy',{text:brief+'\n本次任务：'+task}).catch(()=>null);
+    flashButton(btn,r?.ok?'已复制 ✓':'复制失败',r?.ok?'state-ok':'state-danger');
+  };
   const handoffPrompt = [
     '【换窗交接】暂停新增派工，核对任务、工作区和验收结果。运行中的任务注明负责人、Run 与任务编号及恢复方法，不中断、不重复派发。',
-    '按项目规则更新 SESSION-STATE.md，标注上海时间。四段分别写阶段目标、进度与关键决策；已验证证据和未验证项；下一步及验收条件；卡点与失败尝试。保留未结事项，不粘贴日志、敏感信息或整段代码。',
+    '按项目规则更新 SESSION-STATE.md，标注上海时间。仅增量更新本任务，保留其他任务，附已有文件变更标记。四段分别写阶段目标、进度与关键决策；已验证证据和未验证项；下一步及验收条件；卡点与失败尝试。保留未结事项，不粘贴日志、敏感信息或整段代码。',
     '核对保存结果，再给我一段可粘贴到新会话的接手指令，包含目标、规则和状态文件路径、首个动作及禁止重复的操作。无法保存时明确说明并提供交接摘要。'
   ].join('\n');
   $('handoffBtn').addEventListener('click', async () => {

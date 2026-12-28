@@ -2719,7 +2719,7 @@ html[data-theme="light"] .hero-upd-btn.state-updating {
   padding: 3px;
 }
 .budget-tools select option { color: CanvasText; background: Canvas; }
-#handoffBtn { margin-left: auto; }
+
 #budgetTip { flex: 1 0 100%; color: var(--muted); line-height: 1.55; }
 .budget-tools [hidden] { display: none; }
 
@@ -2754,7 +2754,7 @@ html[data-theme="light"] .hero-upd-btn.state-updating {
 #managedBox button { font:inherit; font-weight:600; color:var(--muted); background:transparent; border:none; border-radius:8px; padding:7px 4px; cursor:pointer; flex:1; }
 #managedBox button[aria-pressed="true"] { color:var(--ink); background:color-mix(in srgb,var(--acc) 20%,var(--card-hover)); box-shadow:inset 0 0 0 1px var(--border-strong); }
 #managedBox button:not(:disabled):hover { filter:brightness(1.13); color:var(--ink); }
-#managedBox #managedStart { background:linear-gradient(110deg,#5456dc,#426edf); color:white; font-size:13px; padding:10px; border-radius:10px; }
+#managedBox #copyBtn, #managedBox #directBtn { background:linear-gradient(110deg,#5456dc,#426edf); color:white; font-size:13px; padding:10px; border-radius:10px; }
 #managedBox button:disabled { opacity:.5; cursor:default; }
 #managedBox :focus-visible { outline:2px solid var(--acc2); outline-offset:2px; }
 #mcHint, #mcOptions p, #managedStatus { line-height:1.6; color:var(--muted); overflow-wrap:anywhere; margin:0; }
@@ -2777,13 +2777,16 @@ html[data-theme="light"] .hero-upd-btn.state-updating {
   border:1px solid color-mix(in srgb,var(--acc) 45%,var(--border-strong));
   color:var(--ink); box-shadow:0 1px 3px #0002;
 }
-#managedBox #handoffBtn { display:inline-flex; align-items:center; gap:5px; flex:none; padding:6px 10px; min-height:30px; white-space:nowrap; }
-#managedBox #handoffBtn .btn-ico, #managedBox #handoffBtn svg { display:block; width:13px; height:13px; }
-#managedBox #handoffBtn:hover { border-color:var(--acc); }
-#managedBox #handoffBtn:active { transform:translateY(1px); }
-#managedBox #handoffBtn.state-ok { color:var(--ok); border-color:currentColor; }
-#managedBox #handoffBtn.state-danger { color:var(--danger); border-color:currentColor; }
-#managedBox #budgetLimit { padding: 4px; font-size: 11px; }
+#managedBox .mc-actions button { display:inline-flex; justify-content:center; align-items:center; gap:5px; min-height:32px; flex:1 1 105px; }
+#managedBox .mc-actions { flex-wrap:wrap; }
+#managedBox .mc-actions .btn-ico, #managedBox .mc-actions svg { display:block; width:13px; height:13px; }
+#managedBox button:active { transform:translateY(1px); }
+#managedBox button.state-ok { background:var(--ok); color:#102b20; }
+#managedBox button.state-danger { background:var(--danger); color:white; }
+#managedBox #budgetLimit { width:62px; text-align:center; padding:5px; }
+#managedBox #byRoles { border:1px solid var(--border-strong); padding:6px; white-space:nowrap; }
+#queueWorkspace { overflow-wrap:anywhere; color:var(--muted); }
+#mcDirectFields { margin-top:8px; }
 
 #mcQueue { border-top:1px solid var(--border); padding-top:9px; }
 #mcQueue summary { cursor:pointer; font-weight:600; }

@@ -30,36 +30,21 @@
         <section id="managedBox" aria-label="智能调度">
           <div class="mc-head">
             <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="8" y="2" width="8" height="6" rx="2"/><path d="M12 8v4M5 16v-4h14v4"/><rect x="2" y="16" width="6" height="6" rx="2"/><rect x="16" y="16" width="6" height="6" rx="2"/></svg>
-            <strong>智能调度</strong><span id="managedBadge">准备中</span>
+            <strong>智能调度</strong><span id="managedBadge">原生对话</span>
           </div>
-          <label class="mc-space">项目<select id="managedSpace" aria-label="选择项目"><option value="">正在识别当前项目…</option></select></label>
-          <div id="mcModes" class="mc-modes" role="group" aria-label="工作方式">
-            <button type="button" id="mcCaptain" aria-pressed="true">协作对话</button>
-            <button type="button" id="mcDirect" aria-pressed="false">直接派发</button>
+          <div id="mcHint">沿用输入框里的助手、模型和思考档位。复制后粘贴到目标对话，和任务一起发送。</div>
+          <button id="copyBtn" type="button"><span class="btn-label">复制智能调度指令</span></button>
+          <div class="budget-tools">
+            <label for="budgetLimit">最多同时运行</label>
+            <input id="budgetLimit" type="number" min="1" step="1" inputmode="numeric" required aria-describedby="budgetTip"> 路
+            <button type="button" id="byRoles" aria-pressed="true">按启用角色数</button>
+            <div id="budgetTip" aria-live="polite"></div>
           </div>
-          <div id="mcHint"></div>
-          <div id="mcDirectFields" hidden>
-            <select id="managedRole" aria-label="选择执行者"></select>
-            <textarea rows="3" maxlength="4000" id="managedTask" placeholder="输入要执行的任务…" aria-label="任务内容"></textarea>
+          <div class="mc-actions">
+            <button type="button" id="summaryBtn" title="复制整理指令，粘贴到当前对话发送"><span aria-hidden="true" class="btn-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span><span class="btn-label">复制整理指令</span></button>
+            <button type="button" id="handoffBtn" title="复制交接指令，发送后手动换窗"><span aria-hidden="true" class="btn-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span><span class="btn-label">复制交接词</span></button>
           </div>
-          <div id="mcProgress" hidden>
-            <span id="mcAgent"></span><span id="mcCount"></span>
-            <progress id="mcBar" max="25" value="0" aria-label="换窗进度"></progress>
-          </div>
-          <output id="managedStatus" aria-live="polite"></output>
-          <button type="button" id="managedStart" disabled>开启协作对话</button>
-          <div class="mc-actions" id="mcActions" hidden>
-            <button type="button" id="managedRotate">换到新对话</button>
-            <button type="button" id="managedStop" title="停止后续巡检，保留聊天和正在执行的任务">停止跟踪</button>
-          </div>
-            <div class="budget-tools">
-              <label class="budget-label" for="budgetLimit">并发上限</label>
-              <select id="budgetLimit" aria-label="插件派工并发上限" title="按本机工作区限流，仅覆盖通过插件脚本发起的任务">
-                <option value="1">串行</option><option value="2" selected>最多 2 路</option><option value="3">最多 3 路</option>
-              </select>
-              <button type="button" id="handoffBtn" title="复制收尾指令，完成交接后手动新建会话"><span aria-hidden="true" class="btn-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span><span class="btn-label">复制交接词</span></button>
-              <div id="budgetTip"></div>
-            </div>
+          <small id="queueWorkspace"></small>
           <details id="mcQueue" open>
             <summary>任务队列 <span id="queueCounts" aria-live="polite">读取中…</span></summary>
             <div id="queueList"></div>
@@ -67,9 +52,13 @@
             <small id="queueTime"></small>
           </details>
           <details id="mcOptions">
-            <summary>换窗设置 <span id="mcLimitText">25 轮后</span></summary>
-            <label>每隔 <input type="number" id="managedLimit" min="0" max="30" value="25"> 轮自动换窗</label>
-            <p>0 为关闭，最多 30 轮。新窗口带入最近回执，旧主对话保留。启动前设置，停止跟踪后可重新选择。</p>
+            <summary>高级 · 直接派发</summary>
+            <div id="mcDirectFields">
+              <select id="managedRole" aria-label="指定执行角色"></select>
+              <textarea rows="3" maxlength="4000" id="managedTask" placeholder="交给一个角色的独立任务" aria-label="任务内容"></textarea>
+              <button type="button" id="directBtn"><span class="btn-label">复制单角色派工指令</span></button>
+              <small>粘贴到当前对话后发送，由主助手通过同一队列派工。</small>
+            </div>
           </details>
         </section>
         <details id="roleSettings">
@@ -82,12 +71,6 @@
               </button>
             </div>
             <div class="action-bar zone-cta-bar">
-              <button id="copyBtn" type="button" class="btn btn-outline btn-duo" data-orig-label="复制给已有对话" title="复制一次即可，手动接入的对话不自动换窗">
-                <span class="btn-ico" aria-hidden="true">
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>
-                </span>
-                <span class="btn-label">复制给已有对话</span>
-              </button>
               <button id="addRoleBtn" type="button" class="btn btn-violet btn-duo" title="新增一条自定义子代理分工角色">
                 <span class="btn-ico" aria-hidden="true">
                   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
