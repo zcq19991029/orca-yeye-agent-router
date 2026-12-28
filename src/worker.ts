@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.28-0179'
+const LOCAL_PLUGIN_VERSION = '2026.12.28-0180'
 
 const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
   // HyperFrames 官方 10 个视频创作 Skills
@@ -95,6 +95,7 @@ const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
   'orca-supervised-orchestration': { tool: 'Orca' },
   'yeye-plugin-dev': { tool: 'Orca' },
   'yeye-e2e-verify': { tool: 'Orca' },
+  'yeye-next-parity-rewrite': { tool: 'Orca' },
   // Antigravity 内置
   'agy-customizations': {
     zhDesc: 'Antigravity 定制系统指南：说明 Skill、规则、插件、Hook 与 MCP 服务的加载优先级、发现机制与编写规范。',
@@ -1142,12 +1143,34 @@ async function mountMobileOnce(orca: OrcaWorkerApi, raw: RawRoutingCfg): Promise
   return next
 }
 
+// 仅在首次升级时补挂 /next/ 像素级翻修 Skill（默认关闭，翻修工具时一键复制或勾选），之后尊重用户改名/开关/删除。
+async function mountNextParityOnce(orca: OrcaWorkerApi, raw: RawRoutingCfg): Promise<RawRoutingCfg> {
+  if ((raw as Record<string, unknown>).nextParityPresetV1) return raw
+  const slug = 'yeye-next-parity-rewrite'
+  const list = Array.isArray(raw.kickoffModes) ? [...raw.kickoffModes] : []
+  if (!list.some(m => m?.kind === 'skill' && String(m.skillSlug).trim() === slug)) {
+    let id = 'skill_next_parity_rewrite'
+    while (list.some(m => m?.id === id)) id += '_'
+    list.push({
+      id,
+      kind: 'skill',
+      skillSlug: slug,
+      title: '/next/ 像素级翻修',
+      hint: '真源1:1流体自适应复刻、真实244像素素材、纯TS双版互通与多视口目视实证',
+      enabled: false
+    })
+  }
+  const next = { ...raw, kickoffModes: list, nextParityPresetV1: true } as RawRoutingCfg
+  await orca.storage.set(STORAGE_KEY, next)
+  return next
+}
+
 async function loadConfig(orca: OrcaWorkerApi): Promise<RoutingConfig> {
   const env = await detectHostEnv()
   const savedRaw = await orca.storage.get(STORAGE_KEY)
   if (savedRaw && typeof savedRaw === 'object' && Array.isArray((savedRaw as RoutingConfig).roles)) {
     // 插件键被换过时，这里拿到的是新键的空存储——先尝试从旧键目录补一次
-    const raw = await mountMobileOnce(orca, await migrateLegacyPluginStorage(orca, savedRaw as RawRoutingCfg))
+    const raw = await mountNextParityOnce(orca, await mountMobileOnce(orca, await migrateLegacyPluginStorage(orca, savedRaw as RawRoutingCfg)))
     const kickoffModes = normalizeKickoffModes(raw.kickoffModes, raw.deepBrief)
     const deepBrief = kickoffModes.some((m) => m.id === DEFAULT_DEEP_ASK_ID && m.enabled)
     return {
@@ -1161,7 +1184,7 @@ async function loadConfig(orca: OrcaWorkerApi): Promise<RoutingConfig> {
   const base = (await makeAdaptiveDefault()) as unknown as RawRoutingCfg
   base.kickoffModes = []
   base.deepBrief = false
-  const raw = await mountMobileOnce(orca, await migrateLegacyPluginStorage(orca, base))
+  const raw = await mountNextParityOnce(orca, await mountMobileOnce(orca, await migrateLegacyPluginStorage(orca, base)))
   const kickoffModes = normalizeKickoffModes(raw.kickoffModes, raw.deepBrief)
   await orca.storage.set(STORAGE_KEY, { ...raw, kickoffModes })
   return {

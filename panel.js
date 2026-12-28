@@ -522,6 +522,10 @@
     'yeye-e2e-verify': {
       title: '全角色真实验收',
       hint: '5 级角色 6 专用号（devtest/admintest/ceshi/2026990001&2026990002/othertest）线上闭环与越权验收'
+    },
+    'yeye-next-parity-rewrite': {
+      title: '/next/ 像素级翻修',
+      hint: '真源1:1流体自适应复刻、真实244像素素材、纯TS双版互通与多视口目视实证'
     }
   };
 
