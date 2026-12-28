@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.28-0175'
+const LOCAL_PLUGIN_VERSION = '2026.12.28-0176'
 
 const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
   // HyperFrames 官方 10 个视频创作 Skills
@@ -2623,16 +2623,15 @@ async function activeProject(orca: OrcaWorkerApi, cache?:ProjectHint) {
   return project
 }
 
-function captainBrief(roles:RoleRoute[], policy:{parallel:number}, single=false) {
-  if (!Number.isSafeInteger(policy?.parallel) || policy.parallel<1) throw Error('并发路数须为正整数')
+function captainBrief(roles:RoleRoute[], single=false) {
   const routes = roles.filter(r=>r.enabled !== false).map(r=>[r.label,r.agent,r.model,r.effort,r.scope])
   return [
     '$'+CORE_SKILL_SLUG,
     single ? '仅本次按指定角色派工，完成后恢复原约定。' : '本会话启用智能调度，替代旧设置。无任务时仅确认就绪。',
     '沿用用户选定的当前对话、助手、模型和思考档位，手动换窗。遵守项目规则和授权。以下设置优先于技能默认值。',
     '启用角色（名称、助手、模型、档位、范围），派工前核实可用性，不擅自替换：'+JSON.stringify(routes),
-    '工作区最多同时运行 '+policy.parallel+' 个 Worker。仅从项目根目录通过此入口派工，禁止绕过或嵌套派工：',
-    'node "'+workerGatePath()+'" '+policy.parallel+' --agent <id> --model <id> [--effort <档位>] --task-title "<无敏感信息的短标题>" --spec "<精简任务>"',
+    '工作区最多同时运行 '+routes.length+' 个 Worker。仅从项目根目录通过此入口派工，禁止绕过或嵌套派工：',
+    'node "'+workerGatePath()+'" '+routes.length+' --agent <id> --model <id> [--effort <档位>] --task-title "<无敏感信息的短标题>" --spec "<精简任务>"',
     'QUEUED 保留进程等待，回执不明先核对，勿重派。若技能缺失或不支持，按以下简版执行：',
     '小任务直接做。复用摘要，只补读变化。仅传目标、路径、已知结论、写入边界和验收标准，不转发整段会话。同一阶段先向在途助手追加变化，依赖或同文件写入串行。等待 worker_done，独立验收后仅对本次可回收助手执行 worker-release 并确认释放。按项目规则增量整理状态。'
   ].join('\n')
@@ -2660,7 +2659,7 @@ function registerManaged(orca: OrcaWorkerApi) {
     }
     if (q.action === 'brief') {
       if (!Array.isArray(q.roles) || !q.roles.some((r:RoleRoute)=>r.enabled !== false)) return ''
-      return captainBrief(q.roles,q.policy,q.single===true)
+      return captainBrief(q.roles,q.single===true)
     }
     if (q.action === 'active') return activeProject(orca,hint)
     throw Error('请刷新插件后在原生对话中使用调度')

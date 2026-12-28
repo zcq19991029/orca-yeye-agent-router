@@ -291,14 +291,7 @@
 
   // 仅生成指令，不接管用户的对话。
   function composeMultiAgentBrief() {
-    return control('brief', sharedSettings());
-  }
-
-  function sharedSettings() {
-    return {
-      roles: state.roles.filter(r=>r && r.enabled !== false),
-      policy: { parallel: Number(budgetLimit.value) }
-    };
+    return control('brief', {roles: state.roles.filter(r=>r && r.enabled !== false)});
   }
 
   /** 单条提示词 / 单条 Skill 的独立复制文本（与「协作指令」无关） */
@@ -395,8 +388,7 @@
   }
 
   function renderRoles() {
-    $('roleCount').textContent = '已启用 ' + state.roles.filter(r => r.enabled !== false).length + ' / ' + state.roles.length;
-    syncBudget();
+    syncRoleAvailability();
     const container = $('rolesList');
     container.innerHTML = state.roles
       .map((r) => {
@@ -1607,6 +1599,7 @@
     if (project !== queueProject) {
       queueProject = project;
       hadTasks=false;
+      $('mcQueue').hidden=true;
       $('mcQueue').open=false;
       $('queueFeedback').replaceChildren();
       list.replaceChildren();
@@ -1618,6 +1611,8 @@
     try {
       const tasks = await control('snapshot',{workspace:project});
       if (project !== activeId) return;
+      $('mcQueue').hidden=!tasks.length;
+      if (!tasks.length) $('queueFeedback').replaceChildren();
       if (!!tasks.length !== hadTasks) $('mcQueue').open=!!tasks.length;
       hadTasks=!!tasks.length;
       const running = tasks.filter(t=>t.state==='running').length;
@@ -1645,6 +1640,7 @@
       $('queueTime').textContent = '仅显示本项目的插件派工 · '+new Date().toLocaleTimeString('zh-CN',{hour12:false});
     } catch {
       if(project===activeId) {
+        $('mcQueue').hidden=false;
         counts.textContent='读取失败';
         list.replaceChildren();
         $('queueTime').textContent='请检查 Node 24 和 Orca，稍后自动重试';
@@ -1666,32 +1662,15 @@
   window.addEventListener('focus',followQueue);
   void followQueue();
 
-  const budgetKey='yeye-router:parallel-v2';
-  const budgetLimit=$('budgetLimit');
-  const custom=readCache(budgetKey);
-  let byRoles=!Number.isSafeInteger(custom) || custom<1;
-  if (!byRoles) budgetLimit.value=String(custom);
-  function syncBudget() {
-    const count=state.roles.filter(r=>r.enabled!==false).length;
-    if (byRoles) budgetLimit.value=count ? String(count) : '';
-    $('byRoles').checked=byRoles;
-    budgetLimit.disabled=byRoles;
-    const valid=Number.isSafeInteger(budgetLimit.valueAsNumber) && budgetLimit.valueAsNumber>0;
-    $('parallelValue').textContent=valid ? '并发 '+budgetLimit.valueAsNumber+' 路' : '设置并发';
-    const missing=state.env.agents.length && state.roles.some(r=>r.enabled!==false && !state.env.agents.some(a=>a.id===r.agent));
-    const tip=$('budgetTip');
-    tip.textContent=!count ? '请至少启用一个角色。' : !valid ? '请输入正整数。' : missing ? '部分助手未探测到，请重扫或调整角色。' : '';
+  function syncRoleAvailability() {
+    const enabled=state.roles.filter(r=>r.enabled!==false);
+    const missing=state.env.agents.length && enabled.some(r=>!state.env.agents.some(a=>a.id===r.agent));
+    const tip=$('roleTip');
+    tip.textContent=!enabled.length ? '请至少启用一个角色。' : missing ? '部分助手未探测到，请重扫或调整角色。' : '';
     tip.hidden=!tip.textContent;
-    $('copyBtn').disabled=!valid || !count;
+    $('copyBtn').disabled=!enabled.length;
   }
-  function saveBudget() {
-    syncBudget();
-    const value=budgetLimit.valueAsNumber;
-    if (byRoles || Number.isSafeInteger(value) && value>0) writeCache(budgetKey,byRoles?null:value);
-  }
-  budgetLimit.oninput=saveBudget;
-  $('byRoles').onchange=()=>{byRoles=$('byRoles').checked;saveBudget()};
-  syncBudget();
+  syncRoleAvailability();
   const handoffPrompt = [
     '【换窗交接】暂停新增派工，核对任务、工作区和验收结果。运行中的任务注明负责人、Run 与任务编号及恢复方法，不中断、不重复派发。',
     '按项目规则更新 SESSION-STATE.md，标注上海时间。仅增量更新本任务，保留其他任务，附已有文件变更标记。四段分别写阶段目标、进度与关键决策；已验证证据和未验证项；下一步及验收条件；卡点与失败尝试。保留未结事项，不粘贴日志、敏感信息或整段代码。',

@@ -17,10 +17,11 @@ function setup() {
   return request
 }
 const roles=[{label:'视觉',agent:'demo',model:'local',effort:'medium'},{label:'禁用',enabled:false}]
-test('原生对话按选择的路数生成指令，显式加载协作技能且保留无技能降级路径',async()=>{
+test('原生对话按启用角色数生成指令，显式加载协作技能且保留无技能降级路径',async()=>{
   const request=setup()
   for (const parallel of [1,5,12]) {
-    const {data}=await request({action:'brief',roles,policy:{parallel}})
+    const enabled=Array.from({length:parallel},(_,i)=>({...roles[0],id:String(i)}))
+    const {data}=await request({action:'brief',roles:[...enabled,roles[1]],policy:{parallel:99}})
     assert.ok(data.includes('同时运行 '+parallel+' 个 Worker'))
     assert.ok(data.includes('worker-gate.cjs" '+parallel+' --agent'))
     assert.match(data,/沿用用户选定.*手动换窗/)
@@ -31,7 +32,7 @@ test('原生对话按选择的路数生成指令，显式加载协作技能且�
     assert.match(data,/在途助手.*增量整理状态/)
     assert.doesNotMatch(data,/禁用|codex|astra|worker-start/i)
   }
-  for (const parallel of [0,1.5,-2,Infinity]) assert.equal((await request({action:'brief',roles,policy:{parallel}})).ok,false)
+  assert.equal((await request({action:'brief',roles:[roles[1]]})).data,'')
   assert.equal((await request({action:'brief',roles:[]})).data,'')
 })
 test('旧版启动和换窗请求不再创建主对话，单角色指令只影响本次',async()=>{
