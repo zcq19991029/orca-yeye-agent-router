@@ -297,7 +297,7 @@
   function sharedSettings() {
     return {
       roles: state.roles.filter(r=>r && r.enabled !== false),
-      policy: { economy: budgetMode.checked, parallel: Number(budgetLimit.value) },
+      policy: { parallel: Number(budgetLimit.value) },
       limit: limitInput.valueAsNumber
     };
   }
@@ -1695,9 +1695,8 @@
     $('managedBadge').textContent = busyManaged ? '处理中' : ({running:'执行中',ready:'已就绪',pending:'待核对',paused:'已暂停'}[s?.phase] || '未启动');
     $('managedBadge').classList.toggle('live',!!s && ['running','ready'].includes(s.phase));
     space.disabled = limitInput.disabled = locked;
-    budgetMode.disabled = budgetLimit.disabled = busyManaged || !!s?.captain;
+    budgetLimit.disabled = busyManaged || !!s?.captain;
     if (s?.captain && s.policy) {
-      budgetMode.checked = s.policy.economy;
       budgetLimit.value = String(s.policy.parallel);
       syncBudget();
     }
@@ -1798,23 +1797,18 @@
 
   const budgetKey = 'yeye-router:budget-v1';
   const savedBudget = readCache(budgetKey);
-  const budgetMode = $('budgetMode');
   const budgetLimit = $('budgetLimit');
-  budgetMode.checked = savedBudget?.enabled !== false;
   if (['1', '2', '3'].includes(savedBudget?.limit)) budgetLimit.value = savedBudget.limit;
   function syncBudget() {
-    $('budgetTip').textContent = !captain ? '并发设置仅用于协作对话和复制指令。' : budgetMode.checked ? '简单任务直接做，大任务按需分工。' : '执行任务交给子代理，主助手负责验收。';
-    if (captain) $('budgetTip').textContent += ' 插件派工满额后自动排队。'
-    $('copyBtn').title = budgetMode.checked ? '复制省额调度策略与已启用角色' : '复制标准派工指令与已启用角色';
+    $('budgetTip').textContent = !captain ? '并发设置仅用于协作对话和复制指令。' : '简单任务直接做，大任务按需分工。插件派工满额后自动排队。';
+    $('copyBtn').title = '复制调度策略与已启用角色';
   }
   syncBudget();
   void syncManaged(true);
-  for (const control of [budgetMode, budgetLimit]) {
-    control.addEventListener('change', () => {
-      syncBudget();
-      writeCache(budgetKey, { enabled: budgetMode.checked, limit: budgetLimit.value });
-    });
-  }
+  budgetLimit.addEventListener('change', () => {
+    syncBudget();
+    writeCache(budgetKey, { limit: budgetLimit.value });
+  });
   const handoffPrompt = [
     '【换窗交接】暂停新增派工，核对任务、工作区和验收结果。运行中的任务注明负责人、Run 与任务编号及恢复方法，不中断、不重复派发。',
     '按项目规则更新 SESSION-STATE.md，标注上海时间。四段分别写阶段目标、进度与关键决策；已验证证据和未验证项；下一步及验收条件；卡点与失败尝试。保留未结事项，不粘贴日志、敏感信息或整段代码。',

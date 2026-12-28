@@ -2708,9 +2708,8 @@ html[data-theme="light"] .hero-upd-btn.state-updating {
   gap: 8px;
 }
 
-.budget-tools, .budget-toggle { display: flex; align-items: center; gap: 7px; }
-.budget-tools { flex-wrap: wrap; font-size: 12px; }
-.budget-toggle { cursor: pointer; font-weight: 600; }
+.budget-tools { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 12px; }
+.budget-label { color: var(--muted); font-weight: 600; }
 .budget-tools select {
   font: inherit;
   color: inherit;

@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.28-0170'
+const LOCAL_PLUGIN_VERSION = '2026.12.28-0171'
 
 const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
   // HyperFrames 官方 10 个视频创作 Skills
@@ -2692,17 +2692,16 @@ async function activeProject(orca: OrcaWorkerApi, cache?:ProjectHint) {
   return project
 }
 
-type DispatchPolicy = { economy:boolean; parallel:number }
+type DispatchPolicy = { parallel:number }
 function dispatchPolicy(raw?:DispatchPolicy): DispatchPolicy {
-  return { economy:raw?.economy !== false, parallel:[1,2,3].includes(raw?.parallel ?? 0) ? raw!.parallel : 2 }
+  return { parallel:[1,2,3].includes(raw?.parallel ?? 0) ? raw!.parallel : 2 }
 }
 
 function captainBrief(roles:RoleRoute[], policy:DispatchPolicy, limit:number) {
   const routes = roles.filter(r=>r.enabled !== false).map(r=>[r.label,r.agent,r.model,r.effort,r.scope])
   return [
     '你是本项目的常驻调度助手。此约定适用于本会话后续任务。普通问答直接回答。独立复验最终结果。',
-    policy.economy ? '【省额调度】能力足够的简单任务直接完成。大任务按依赖拆解，只派必要角色。只传相关背景，除风险和阻塞外每人完成时仅回报一次，摘要不超过 200 字。' :
-      '【标准调度】实际执行任务必须派工。主助手负责拆解、调度、独立验收和汇总，不代替执行人员写代码。',
+    '能力足够的简单任务直接完成。大任务按依赖拆解，只派必要角色。只传相关背景，除风险和阻塞外每人完成时仅回报一次，摘要不超过 200 字。',
     '独立任务最多同时运行 '+policy.parallel+' 个 Worker，项目上限更低时以项目为准。有依赖或写入同一文件的任务串行。先明确每项交付物和验证方法，再按依赖安排。',
     limit ? '每 '+limit+' 轮完成当前批次后整理交接摘要，保留进度、决策、验证证据和未结事项。若没有插件跟踪，请提示手动换窗。' : '不按固定轮数换窗。',
     '仅使用当前项目，遵守项目规则和用户权限。按顺序匹配启用的角色（名称、Agent、模型、思考档位、范围），以用户明确选择为先。没有合适角色时说明原因并询问。配置数据：'+JSON.stringify(routes),
