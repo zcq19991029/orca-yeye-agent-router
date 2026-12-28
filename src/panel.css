@@ -2761,13 +2761,7 @@ html[data-theme="light"] .hero-upd-btn.state-updating {
 #mcAgent { overflow-wrap:anywhere; }
 #mcCount, #mcLimitText { color:var(--muted); }
 #managedBox .mc-actions button { border:1px solid var(--border-strong); color:var(--ink); }
-#mcOptions, .mc-copy { font-size:11px; color:var(--muted); }
-#mcOptions summary, .mc-copy summary { cursor:pointer; padding:2px 0; }
+#mcOptions { font-size:11px; color:var(--muted); }
+#mcOptions summary { cursor:pointer; padding:2px 0; }
 #mcLimitText { float:right; }
 #managedLimit { width:64px; margin:7px 4px; }
-.mc-copy .budget-tools { padding:8px 0; }
-#paneDispatch .hero-actions .btn, #zoneSplit .zone-cta-bar .btn, #zonePrompts #addCustomModeBtn {
-  background:var(--card) !important; border:1px solid var(--border-strong) !important;
-  box-shadow:none !important; color:var(--ink) !important; border-radius:9px !important;
-}
-#paneDispatch .hero-actions .btn:hover, #zoneSplit .zone-cta-bar .btn:hover, #zonePrompts #addCustomModeBtn:hover { background:var(--card-hover) !important; }

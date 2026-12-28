@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.27-0163'
+const LOCAL_PLUGIN_VERSION = '2026.12.28-0164'
 
 const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
   // HyperFrames 官方 10 个视频创作 Skills
@@ -2656,21 +2656,27 @@ async function managedSpaces() {
     .map((w:any) => ({id:w.id, path:w.path}))
 }
 
-async function activeProject(orca: OrcaWorkerApi) {
-  if (orca.host?.has('workspace.readContext')) {
-    const context = await orca.host.call('workspace.readContext', {}).catch(()=>null)
-    if (context?.workspaceId) {
-      const id = context.workspaceId
-      const projects = await managedSpaces()
-      const project = projects.find((w:{id:string})=>w.id === id || 'worktree:'+w.id === id)
-      if (project) return project
-      throw new Error('当前工作区未匹配到本机项目')
+type ProjectHint = { identity: string; project: {id:string; path:string} }
+async function activeProject(orca: OrcaWorkerApi, cache?:ProjectHint) {
+  const unavailable = '未识别当前本机项目，请手动选择。'
+  if (!orca.host?.has('workspace.readContext')) throw new Error(unavailable)
+  const id = (await orca.host.call('workspace.readContext', {}))?.workspaceId
+  if (!id) throw new Error(unavailable)
+  // Orca 1.4.324 returns identity:wt2:local:…, while agent.launch takes the worktree id.
+  if (id.startsWith('identity:')) {
+    if (!id.startsWith('identity:wt2:local:')) throw new Error(unavailable)
+    if (cache?.identity === id) return cache.project
+    const {worktree:w} = await autoCli(['worktree','show','--worktree',id])
+    if (w?.id && w.path && w.hostId === 'local' && !w.isArchived && !w.isBare && 'identity:'+w.identity?.key === id) {
+      const project = {id:w.id, path:w.path}
+      if (cache) Object.assign(cache, {identity:id,project})
+      return project
     }
+    throw new Error(unavailable)
   }
-  const {worktree:w} = await autoCli(['worktree','show','--worktree','active'])
-  if (!w?.id || w.hostId !== 'local' || w.isArchived || w.isBare || !w.path)
-    throw new Error('请切换到本机项目，或在设置中手动选择')
-  return {id:w.id,path:w.path}
+  const project = (await managedSpaces()).find((w:{id:string})=>w.id === id || 'worktree:'+w.id === id)
+  if (!project) throw new Error(unavailable)
+  return project
 }
 
 function captainBrief(roles:RoleRoute[]) {
@@ -2689,6 +2695,8 @@ function registerManaged(orca: OrcaWorkerApi) {
   let busy = false
   let watching = false
   let lastSeen = 0
+  // 轮询只查询宿主焦点，实际派发前始终重新解析工作区。
+  const hint:ProjectHint = {identity:'',project:{id:'',path:''}}
   const read = async () => (await orca.storage.get(AUTO_KEY)) as Chain | null
   const save = async (s:Chain|null) => { await orca.storage.set(AUTO_KEY, s); watching = !!s && s.phase !== 'paused' && s.phase !== 'pending' }
   const view = (s:Chain|null) => {
@@ -2765,7 +2773,7 @@ function registerManaged(orca: OrcaWorkerApi) {
     return view(s)
   }
   async function run(q:any) {
-    if (q.action === 'active') return activeProject(orca)
+    if (q.action === 'active') return activeProject(orca,hint)
     if (q.action === 'spaces') return managedSpaces()
     if (q.action === 'status') return view(await read())
     if (q.action !== 'tick' && q.action !== 'stop' && q.action !== 'start' && q.action !== 'rotate') throw new Error('未知操作')

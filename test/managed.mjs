@@ -123,3 +123,29 @@ test('协作对话只绑定已确认的当前项目，初始化不计轮，未�
   await tick()
   assert.equal(value.turns,0)
 })
+
+test('宿主工作区身份按本机唯一标识解析，切换生效，远端和不匹配的项目拒绝跟随', async () => {
+  const api=make(()=>{})
+  let current='one', request, calls=0
+  api.connect(async args=>{
+    calls++
+    assert.deepEqual(args,['worktree','show','--worktree','identity:wt2:local:'+current])
+    return {worktree:{hostId:'local',path:'/'+current,id:'project-'+current,
+      identity:{key:'wt2:local:'+(current==='bad'?'other':current)}}}
+  })
+  api.registerManaged({
+    panels:{handle:(_,fn)=>{request=fn}},storage:{get:async()=>null},
+    host:{has:()=>true,call:async()=>({workspaceId:'identity:wt2:'+(current==='remote'?'ssh':'local')+':'+current})}
+  })
+  const active=()=>request({action:'active'})
+  assert.equal((await active()).data.id,'project-one')
+  assert.equal((await active()).data.id,'project-one')
+  assert.equal(calls,1)
+  current='two'
+  assert.equal((await active()).data.id,'project-two')
+  current='bad'
+  assert.equal((await active()).ok,false)
+  current='remote'
+  assert.equal((await active()).ok,false)
+  assert.equal(calls,3)
+})

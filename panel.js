@@ -1589,13 +1589,13 @@
     const opts = rows.map(w=>{
       const name = w.path.split(/[\\/]/).pop();
       const opt = new Option(w.path,w.id);
-      if (w.id===picked) opt.textContent = (chain ? '已绑定 · ' : follow ? '当前 · ' : '') + name;
+      if (w.id===picked) opt.textContent = (chain ? '已绑定 · ' : follow ? '当前 · ' : '指定 · ') + name;
       opt.title = w.path;
       return opt;
     });
     space.replaceChildren(new Option(focused ? '跟随当前项目' : '请选择项目…',''), ...opts);
     space.value = picked || '';
-    space.title = rows.find(w=>w.id===picked)?.path || '请手动选择项目';
+    space.title = (chain ? '已锁定本次任务的项目' : follow ? '跟随 Orca 当前选中的工作区，启动后锁定' : '已手动指定项目') + '\n' + (rows.find(w=>w.id===picked)?.path || '请手动选择项目');
   }
   function drawManaged(s) {
     const before = chain;
@@ -1654,7 +1654,7 @@
         if (initial || w?.id!==focused?.id || !space.value) {
           focused=w;
           if (!w && !message.textContent) message.textContent='请先选择项目，启动后会锁定该项目。';
-          else if (w && message.textContent.startsWith('请先选择项目') || message.textContent.includes('activation')) message.textContent='';
+          else if (w && (message.textContent.startsWith('请先选择项目') || message.textContent.includes('activation'))) message.textContent='';
           showProjects();
         }
       }
@@ -1675,7 +1675,7 @@
   };
   document.addEventListener('visibilitychange',()=>{if(!document.hidden) void syncManaged(true);});
   void syncManaged(true);
-  setInterval(()=>{if(!document.hidden && !space.matches(':focus') && (chain || (follow && (focused || !projects.length)))) void syncManaged();},5000);
+  setInterval(()=>{if(!document.hidden && !(window.CSS?.supports('selector(:open)') && space.matches(':open')) && (chain || follow)) void syncManaged();},5000);
   for (const [id,action] of [['managedStart','start'],['managedRotate','rotate'],['managedStop','stop']]) {
     $(id).onclick=async()=>{
       if (busyManaged) return;

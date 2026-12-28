@@ -1,21 +1,21 @@
 # 夜夜 Agent 工作台 · 当前状态
 
-更新时间 2026-12-28 15:54（Asia/Shanghai）
+更新时间 2026-12-28 16:09（Asia/Shanghai）
 
 ## 1. 现在做到哪
 
-2026.12.27-0163 重构顶部智能调度区。默认开启低档协作对话，直接派发和复制指令分开。角色配置在开启协作时载入。成功临时 Worker 的释放由主助手按约定执行，主聊天保留。
+2026.12.28-0164（清单 1.2.4）已获用户授权，新增 workspace:read。启动前跟随 Orca 当前本机工作区，手选与启动后锁定。智能调度区独立，旧区恢复原有彩色按钮、文案和省额开关布局。
 
 ## 2. 已验证 ✅ / 未验证 ⚠️
 
-- ✅ Orca 1.4.324 实测。只读任务 ctx_593c3bf082ad 完成后处于 reclaimable，显式释放返回 released、transcript captured。真实 CLI 配模拟插件存储及测试角色开启协作主对话，主助手派出 ctx_63c9affad4cf 并释放，独立 worker-show 确认 succeeded、exited、released。
-- ✅ Node 24 执行 node --test test/managed.mjs 三组通过。jsdom 检查协作空任务启动、双击、切换模式、手动指定项目。Orca plugin shot 检查窄屏。
-- ⚠️ 未逐个实测其他模型、长周期换窗、异常恢复。已有普通聊天不能用 worker-release 处理，七个旧测试聊天未归档。
+- ✅ Orca 1.4.324 本机更新授权成功。plugin shot 侧栏实测安装 → orca-yeye-agent-router → 安装，360 像素宽度按钮颜色、项目标签正常，errors 为空。
+- ✅ Node 24 执行 node --test test/managed.mjs 四组通过。模拟面板验证手选、启动锁定和防双击。上版协作助手已实测成功释放临时 Worker。
+- ⚠️ 本次未另建付费聊天验证启动后的切换。旧普通聊天仍保留，不受临时 Worker 释放影响。
 
 ## 3. 下一步
 
-核对新增 workspace:read 授权后再用真实侧栏验证跟随工作区。切换项目或无法识别时不要猜测路径。
+新增模块的样式仅作用于模块内部。其他宿主版本若更改工作区标识格式，先核对原生返回和本机映射。
 
 ## 4. 卡点与失败尝试
 
-命令行 worktree show active 能识别项目，插件进程中返回 selector_not_found。当前未新增权限，提供手选项目。电脑操作接口未连接，未对已有聊天进行界面操作。
+插件进程不能依赖 worktree show active。workspace.readContext 返回 identity:wt2:local:…，必须用工作区身份查得可派工的 ID。无法确认时手动选择。
