@@ -302,7 +302,7 @@
     };
   }
 
-  /** 单条提示词 / 单条 Skill 的独立复制文本（与「多Agent协作指令」无关） */
+  /** 单条提示词 / 单条 Skill 的独立复制文本（与「协作指令」无关） */
   function composePrompt(opts) {
     const kickoffModes = (opts && Array.isArray(opts.kickoffModes) ? opts.kickoffModes : state.kickoffModes).filter((m) => m && m.enabled);
     const skillMap = (opts && opts.skillMap) || state.localSkillMap || {};
@@ -395,6 +395,7 @@
   }
 
   function renderRoles() {
+    $('roleCount').textContent = '已启用 ' + state.roles.filter(r => r.enabled !== false).length + ' / ' + state.roles.length;
     const container = $('rolesList');
     container.innerHTML = state.roles
       .map((r) => {
@@ -420,7 +421,7 @@
               `<button type="button" class="role-drag-handle" data-rdrag="${esc(r.id)}" title="拖动排序" aria-label="拖动排序">⠿</button>` +
               `<div class="role-left">` +
                 `<div class="role-head-row">` +
-                  `<span class="role-name">${esc(r.label || '未命名任务')}</span>` +
+                  `<span class="role-name">${esc(r.label || '未命名角色')}</span>` +
                   `<span class="agent-pill ${agentClass(r.agent)}">${esc(r.agent)}</span>` +
                 `</div>` +
                 `<div class="role-brief" title="${esc(brief)}">${esc(brief)}</div>` +
@@ -436,7 +437,7 @@
             (isExpanded
               ? `<div class="role-form">` +
                   `<div class="field">` +
-                    `<label>任务名称（拖拽卡片可调优先级）</label>` +
+                    `<label>角色名称（拖拽卡片可调优先级）</label>` +
                     `<input class="role-input" type="text" data-field="label" data-id="${esc(r.id)}" value="${esc(r.label)}" placeholder="例如：UI 审美 / 生图 / 后端核心">` +
                   `</div>` +
                   `<div class="field">` +
@@ -472,7 +473,7 @@
                         `</select>`) +
                   `</div>` +
                   `<div class="role-card-actions">` +
-                    `<button type="button" class="btn btn-sm btn-danger-ghost" data-delete-role="${esc(r.id)}">删除任务</button>` +
+                    `<button type="button" class="btn btn-sm btn-danger-ghost" data-delete-role="${esc(r.id)}">删除角色</button>` +
                   `</div>` +
                 `</div>`
               : '') +
@@ -830,7 +831,7 @@
       updateRole(id, { label: t.value }, false);
       const card = t.closest('.role-card');
       const nameEl = card && card.querySelector('.role-name');
-      if (nameEl) nameEl.textContent = t.value || '未命名任务';
+      if (nameEl) nameEl.textContent = t.value || '未命名角色';
     } else if (field === 'scope') {
       updateRole(id, { scope: t.value }, false);
     } else if (field === 'modelCustom') {
@@ -854,7 +855,7 @@
       const id = 'custom_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5);
       state.roles.push({
         id,
-        label: '自定义任务',
+        label: '自定义角色',
         agent: defaultAgent,
         model: defaultModel,
         effort: defaultAgent === 'opencode' ? 'auto' : 'high',
@@ -1707,7 +1708,7 @@
     $('mcDirectFields').hidden = captain;
     syncBudget();
     $('mcHint').textContent = captain ? (s ? '在协作对话里继续发任务。停止跟踪只关掉自动换窗。' :
-      '直接在新对话里说任务。主助手按角色分工，验收成功后释放临时助手。') :
+      '在新对话中说出任务。主助手按需分工，换窗时带入最近的回执。') :
       '在下方提交给一个助手。同档继续对话，换档会开启新窗口。';
     $('managedStart').hidden = !!s && captain;
     $('managedStart').textContent = busyManaged ? '请稍候…' : captain ? '开启协作对话' : s ? '继续派发' : '执行任务';
@@ -1801,7 +1802,6 @@
   if (['1', '2', '3'].includes(savedBudget?.limit)) budgetLimit.value = savedBudget.limit;
   function syncBudget() {
     $('budgetTip').textContent = !captain ? '并发设置仅用于协作对话和复制指令。' : '简单任务直接做，大任务按需分工。插件派工满额后自动排队。';
-    $('copyBtn').title = '复制调度策略与已启用角色';
   }
   syncBudget();
   void syncManaged(true);
@@ -1827,7 +1827,7 @@
     flashButton($('copyBtn'), res && res.ok ? '已复制 ✓' : '复制失败', res && res.ok ? 'state-ok' : 'state-danger');
   });
 
-  // 使用下面的 Skills：只把已开开关的 Skill 调用清单复制出来（与「多Agent协作指令」完全独立）
+  // 使用下面的 Skills：只把已开开关的 Skill 调用清单复制出来（与「协作指令」完全独立）
   if ($('useSkillsBtn')) {
     $('useSkillsBtn').addEventListener('click', async () => {
       const btn = $('useSkillsBtn');

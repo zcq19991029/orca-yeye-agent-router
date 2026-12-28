@@ -457,7 +457,7 @@ html[data-theme="light"] .zone-tone-filter { color: #be185d !important; }
   box-shadow: 0 6px 18px -6px rgb(255 66 69 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.28) !important;
 }
 
-/* 「使用下面的 Skills」：与「多Agent协作指令」同级别尺寸，但用青色区分 */
+/* 「使用下面的 Skills」：与「协作指令」同级别尺寸，但用青色区分 */
 .btn-teal {
   border: 0 !important;
   background: linear-gradient(135deg, #14b8a6, #0d9488) !important;
@@ -475,7 +475,7 @@ html[data-theme="light"] .zone-tone-filter { color: #be185d !important; }
   background: var(--lg-on, #30d158) !important;
   box-shadow: 0 6px 18px -6px rgb(48 209 88 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.28) !important;
 }
-/* 「添加提示词」：与「多Agent协作指令」同级别尺寸，但用琥珀橙区分 */
+/* 「添加提示词」：与「协作指令」同级别尺寸，但用琥珀橙区分 */
 .btn-amber {
   border: 0 !important;
   background: linear-gradient(135deg, #f59e0b, #d97706) !important;
@@ -2723,8 +2723,14 @@ html[data-theme="light"] .hero-upd-btn.state-updating {
 #budgetTip { flex: 1 0 100%; color: var(--muted); line-height: 1.55; }
 .budget-tools [hidden] { display: none; }
 
-#managedBox {
-  display: grid; grid-template-columns: minmax(0,1fr); gap: 10px;
+#managedBox { display:grid; grid-template-columns:minmax(0,1fr); gap:10px; }
+#roleSettings { min-width:0; margin-top:9px; padding-top:9px; border-top:1px solid var(--border); }
+#roleSettings summary { cursor:pointer; font-weight:600; }
+#roleCount { float:right; font-weight:400; color:var(--muted); }
+#zoneSplit { margin-top:10px; }
+#zoneSplit .zone-cta-bar { flex-wrap:wrap; }
+#zoneSplit .zone-cta-bar button { flex:1 1 118px; }
+.dispatch-panel {
   border-radius: 16px; padding: 14px; margin-bottom: 12px;
   border: 1px solid color-mix(in srgb,var(--acc) 29%,var(--border));
   background: linear-gradient(135deg,rgba(99,102,241,.13),transparent 75%),var(--card);
@@ -2766,7 +2772,17 @@ html[data-theme="light"] .hero-upd-btn.state-updating {
 #managedLimit { width:64px; margin:7px 4px; }
 
 #managedBox .budget-tools { border-top: 1px solid var(--border); padding-top: 9px; }
-#managedBox #handoffBtn { flex: none; padding: 5px 7px; font-size: 11px; }
+#managedBox #handoffBtn, #managedBox .mc-actions button, #managedBox .queue-tools button, #managedBox #queueFeedback button {
+  background:color-mix(in srgb,var(--acc) 12%,var(--card));
+  border:1px solid color-mix(in srgb,var(--acc) 45%,var(--border-strong));
+  color:var(--ink); box-shadow:0 1px 3px #0002;
+}
+#managedBox #handoffBtn { display:inline-flex; align-items:center; gap:5px; flex:none; padding:6px 10px; min-height:30px; white-space:nowrap; }
+#managedBox #handoffBtn .btn-ico, #managedBox #handoffBtn svg { display:block; width:13px; height:13px; }
+#managedBox #handoffBtn:hover { border-color:var(--acc); }
+#managedBox #handoffBtn:active { transform:translateY(1px); }
+#managedBox #handoffBtn.state-ok { color:var(--ok); border-color:currentColor; }
+#managedBox #handoffBtn.state-danger { color:var(--danger); border-color:currentColor; }
 #managedBox #budgetLimit { padding: 4px; font-size: 11px; }
 
 #mcQueue { border-top:1px solid var(--border); padding-top:9px; }

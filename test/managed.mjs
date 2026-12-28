@@ -114,6 +114,7 @@ test('协作对话只绑定已确认的当前项目，初始化不计轮，未�
   const brief=(await request({...q,action:'brief'})).data.split('\n').slice(1).join('\n')
   assert.ok(args.at(-1).includes(brief))
   assert.match(brief,/能力足够的简单任务直接完成/)
+  assert.match(brief,/不转发整段会话.*避免重复通读/)
   assert.ok(brief.includes('worker-gate.cjs" 3 --agent'))
   assert.match(brief,/同时运行 3 个 Worker/)
   assert.match(brief,/每 1 轮/)
