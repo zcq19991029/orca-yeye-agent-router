@@ -27,7 +27,9 @@ function parse(argv) {
     fields.set(key,value)
   }
   for(const required of ['--agent','--model','--spec']) if(!fields.has(required)) throw Error('缺少 '+required)
-  return {limit:Number(limit),args}
+  const title=(fields.get('--task-title') || '').replace(/[\r\n\t]/g,' ').trim().slice(0,60)
+  const safe=s=>/密码|令牌|密钥|学号|token|secret|password|bearer|:\/\/|[A-Za-z0-9_-]{36,}/i.test(s)?'':s
+  return {limit:Number(limit),args,display:[safe(title),safe(fields.get('--agent').slice(0,30)),safe((fields.get('--effort')||'').slice(0,16))]}
 }
 
 function alive(pid) {
@@ -39,7 +41,7 @@ function run(argv,dir,cli=call,wait=()=>Atomics.wait(new Int32Array(new SharedAr
   const immediate=argv[0]==='--no-wait'
   if(immediate) argv=argv.slice(1)
   const recover=argv[0]==='--resolve-ticket'
-  const {limit,args}=recover ? {} : parse(argv)
+  const {limit,args,display}=recover ? {} : parse(argv)
   const ws=cli(['worktree','current']).worktree
   if(!ws?.id || ws.hostId!=='local') throw Error('请在本机项目目录中运行')
   mkdirSync(dir,{recursive:true,mode:0o700})
@@ -48,8 +50,11 @@ function run(argv,dir,cli=call,wait=()=>Atomics.wait(new Int32Array(new SharedAr
   let queued=false
   try {
     db.exec('PRAGMA busy_timeout=100000; CREATE TABLE IF NOT EXISTS slots(ticket TEXT PRIMARY KEY, ws TEXT NOT NULL, cap INTEGER NOT NULL, dispatch TEXT); CREATE TABLE IF NOT EXISTS waiting(seq INTEGER PRIMARY KEY, ws TEXT NOT NULL, ticket TEXT UNIQUE, pid INTEGER NOT NULL)')
+    db.exec('CREATE TABLE IF NOT EXISTS display(ticket TEXT PRIMARY KEY,label TEXT,agent TEXT,effort TEXT,pid INTEGER)')
+    const record=()=>db.prepare('INSERT OR REPLACE INTO display VALUES(?,?,?,?,?)').run(ticket,...display,process.pid)
     for (;;) {
       db.exec('BEGIN IMMEDIATE')
+      db.exec('DELETE FROM display WHERE ticket NOT IN (SELECT ticket FROM slots UNION ALL SELECT ticket FROM waiting)')
       const slots=db.prepare('SELECT * FROM slots WHERE ws=?').all(ws.id)
       if(recover) {
         const row=slots.find(s=>s.ticket===argv[1] && !s.dispatch)
@@ -74,6 +79,7 @@ function run(argv,dir,cli=call,wait=()=>Atomics.wait(new Int32Array(new SharedAr
         else db.prepare('DELETE FROM waiting WHERE ticket=?').run(row.ticket)
       }
       function park(reason) {
+        if(!queued) record()
         if(!queued) db.prepare('INSERT INTO waiting(ws,ticket,pid) VALUES(?,?,?)').run(ws.id,ticket,process.pid)
         db.exec('COMMIT')
         if(!queued) console.error(JSON.stringify({code:'QUEUED',position:ahead.length+1,...reason}))
@@ -121,6 +127,7 @@ function run(argv,dir,cli=call,wait=()=>Atomics.wait(new Int32Array(new SharedAr
       }
       if(queued && cli(['worktree','current']).worktree?.id!==ws.id) throw Error('工作区已改变，取消排队')
       db.prepare('DELETE FROM waiting WHERE ticket=?').run(ticket)
+      record()
       db.prepare('INSERT INTO slots VALUES(?,?,?,NULL)').run(ticket,ws.id,limit)
       db.exec('COMMIT')
       queued=false
@@ -144,10 +151,44 @@ function run(argv,dir,cli=call,wait=()=>Atomics.wait(new Int32Array(new SharedAr
     } finally { db.close() }
   }
 }
-module.exports={run}
+function snapshot(dir,ws,cli=call) {
+  const file=join(dir,'slots.sqlite')
+  if(!ws || !require('node:fs').existsSync(file)) return []
+  const db=new DatabaseSync(file,{readOnly:true})
+  let rows
+  try {
+    db.exec('PRAGMA busy_timeout=1500; BEGIN')
+    const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(t=>t.name)
+    const fields=tables.includes('display')?'d.label,d.agent,d.effort,d.pid AS owner':'NULL AS label,NULL AS agent,NULL AS effort,NULL AS owner'
+    const link=tables.includes('display')?'LEFT JOIN display d ON d.ticket=x.ticket':''
+    const read=(table,cols,order)=>tables.includes(table)?db.prepare(
+      'SELECT x.ticket,'+cols+','+fields+' FROM '+table+' x '+link+' WHERE x.ws=? '+order
+    ).all(ws):[]
+    rows=[...read('slots','x.dispatch','ORDER BY x.rowid'),...read('waiting','x.pid','ORDER BY x.seq').filter(r=>alive(r.pid))]
+  } finally { db.close() }
+  const items=[]
+  let position=0
+  for(const row of rows) {
+    const item={title:row.label || '任务 '+(row.dispatch || row.ticket).slice(-6),agent:row.agent,effort:row.effort}
+    if(row.pid) items.push({...item,state:'queued',position:++position})
+    else if(!row.dispatch) items.push({...item,state:row.owner && alive(row.owner)?'starting':'unknown'})
+    else {
+      try {
+        const result=cli(['orchestration','worker-show','--dispatch',row.dispatch])
+        if(result.workspace!==ws || result.dispatchId!==row.dispatch) throw Error('任务归属不符')
+        if(result.stage==='settled' || result.terminalState==='released') continue
+        const blocked=result.waitingOnHuman===true || result.waitingOnHuman==='yes' || ['waiting','blocked'].includes(result.state)
+        items.push({...item,state:blocked?'blocked':'running'})
+      } catch { items.push({...item,state:'unknown'}) }
+    }
+  }
+  return items
+}
+module.exports={run,snapshot}
 if(require.main===module) {
   try {
-    const result=run(process.argv.slice(2),join(homedir(),'.orca','yeye-agent-router','admission'))
+    const dir=join(homedir(),'.orca','yeye-agent-router','admission')
+    const result=process.argv[2]==='--snapshot'?{ok:true,result:snapshot(dir,process.argv[3])}:run(process.argv.slice(2),dir)
     console.log(JSON.stringify(result))
     if(!result.ok) process.exitCode=result.code==='LIMIT_REACHED'?3:2
   } catch(e) {

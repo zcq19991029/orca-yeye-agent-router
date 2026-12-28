@@ -71,3 +71,30 @@ test('排队进程退出后跳过空位，满额时不重复启动',async t=>{
   assert.equal(launched,1)
   assert.equal(waited,1)
 })
+
+test('队列视图隔离项目，按序补位，不展示正文或已完成项',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'yeye-view-test-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  let active=true,n=0
+  function cli(a){
+    if(a[1]==='current') return {worktree:{id:'a',hostId:'local'}}
+    if(a[1]==='worker-list') return {workers:[]}
+    if(a[1]==='worker-start') return {dispatchId:'ctx_'+(++n),workspace:'a'}
+    if(a[1]==='worker-show') return {dispatchId:a.at(-1),workspace:'a',stage:active?'working':'settled'}
+    throw Error('unexpected')
+  }
+  const submit=(title,wait)=>gate.run(['1','--task-title',title,'--agent','codex','--model','demo','--spec','private body'],dir,cli,wait)
+  submit('任务一')
+  submit('任务二',()=>{
+    const rows=gate.snapshot(dir,'a',cli)
+    assert.deepEqual(rows.map(r=>[r.title,r.state]),[['任务一','running'],['任务二','queued']])
+    assert.equal(rows[1].position,1)
+    assert.deepEqual(gate.snapshot(dir,'b',cli),[])
+    assert(!JSON.stringify(rows).includes('private body'))
+    active=false
+  })
+  active=true
+  assert.deepEqual(gate.snapshot(dir,'a',cli).map(t=>t.title),['任务二'])
+  active=false
+  assert.deepEqual(gate.snapshot(dir,'a',cli),[])
+})

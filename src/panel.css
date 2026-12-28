@@ -2769,3 +2769,14 @@ html[data-theme="light"] .hero-upd-btn.state-updating {
 #managedBox .budget-tools { border-top: 1px solid var(--border); padding-top: 9px; }
 #managedBox #handoffBtn { flex: none; padding: 5px 7px; font-size: 11px; }
 #managedBox #budgetLimit { padding: 4px; font-size: 11px; }
+
+#mcQueue { border-top:1px solid var(--border); padding-top:9px; }
+#mcQueue summary { cursor:pointer; font-weight:600; }
+#queueCounts { float:right; font-weight:400; color:var(--muted); }
+#queueList { max-height:210px; overflow:auto; }
+#mcQueue small { display:block; font-size:11px; color:var(--muted); margin-top:3px; }
+#mcQueue #queueTime { margin-top:7px; }
+.queue-row { display:flex; gap:8px; align-items:flex-start; margin-top:9px; overflow-wrap:anywhere; }
+.queue-row span { flex:none; font-size:11px; padding:2px 6px; border-radius:6px; background:var(--card-hover); color:var(--warn); }
+.queue-row [data-state=running] { color:var(--ok); background:var(--ok-soft); }
+.queue-row [data-state=starting], .queue-row [data-state=queued] { color:var(--ink); background:rgba(99,102,241,.2); }

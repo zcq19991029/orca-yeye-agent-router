@@ -1564,6 +1564,52 @@
       ...roles.map(r=>new Option(r.label+' · '+r.agent,r.id)));
     if ([...strategy.options].some(o=>o.value === prior)) strategy.value = prior;
   }
+  let queueBusy = false, queueProject = '';
+  async function refreshQueue() {
+    const project = space.value;
+    const list = $('queueList'), counts = $('queueCounts');
+    if (project !== queueProject) {
+      queueProject = project;
+      list.replaceChildren();
+      $('queueTime').textContent='';
+      counts.textContent = project ? '读取中…' : '请选择项目';
+    }
+    if (!project || queueBusy || document.hidden || $('paneDispatch').hidden) return;
+    queueBusy = true;
+    try {
+      const tasks = await control('snapshot',{workspace:project});
+      if (project !== space.value) return;
+      const running = tasks.filter(t=>t.state==='running').length;
+      const queued = tasks.filter(t=>t.state==='queued').length;
+      const other = tasks.length-running-queued;
+      counts.textContent = tasks.length ? '执行 '+running+' · 排队 '+queued+(other?' · 其他 '+other:'') : '暂无任务';
+      const labels = {running:'执行中',starting:'启动中',blocked:'待确认',unknown:'待核对'};
+      const rows = tasks.map(t=>{
+        const row = document.createElement('div');
+        row.className = 'queue-row';
+        const badge = document.createElement('span');
+        badge.dataset.state = t.state;
+        badge.textContent = t.state==='queued' ? '排队 '+t.position : labels[t.state];
+        const name = document.createElement('div');
+        name.textContent = t.title;
+        const meta = document.createElement('small');
+        meta.textContent = [t.agent,t.effort].filter(Boolean).join(' · ');
+        name.append(meta);
+        row.append(badge,name);
+        return row;
+      });
+      list.replaceChildren(...rows);
+      $('queueTime').textContent = '仅显示本项目的插件派工 · '+new Date().toLocaleTimeString('zh-CN',{hour12:false});
+    } catch {
+      if(project===space.value) {
+        counts.textContent='读取失败';
+        list.replaceChildren();
+        $('queueTime').textContent='请检查 Node 24 和 Orca，稍后自动重试';
+      }
+    } finally { queueBusy=false; }
+  }
+  setInterval(refreshQueue,3000);
+  document.addEventListener('visibilitychange',refreshQueue);
   function showProjects() {
     const picked = chain?.workspace || (follow ? focused?.id : space.value);
     const rows = projects.slice();
@@ -1578,6 +1624,7 @@
     });
     space.replaceChildren(new Option(focused ? '跟随当前项目' : '请选择项目…',''), ...opts);
     space.value = picked || '';
+    void refreshQueue();
     space.title = (chain ? '已锁定本次任务的项目' : follow ? '跟随 Orca 当前选中的工作区，启动后锁定' : '已手动指定项目') + '\n' + (rows.find(w=>w.id===picked)?.path || '请手动选择项目');
   }
   function drawManaged(s) {
