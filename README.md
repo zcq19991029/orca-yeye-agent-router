@@ -69,3 +69,11 @@ orca plugin install https://github.com/zcq19991029/orca-yeye-agent-router
 
 点顶部「检查更新」。有新版本时按钮变为「从 GitHub 拉取更新」，
 即从 GitHub 仓库取最新源码覆盖本机，不再经过任何社区下载通道。
+
+## 本机上下文复用审计
+
+在目标仓库根目录使用协作指令里的派工脚本。每次有效的 --reuse 批量检测自动记一条。运行 node 〈脚本路径〉 --reuse-audit 查看本项目累计统计。监控前记下 cursor，结束后运行 node 〈脚本路径〉 --reuse-audit 〈cursor〉 只查新增记录。再追加任务代号可限定任务，起始序号 0 表示从头统计。查询不会触发检测或派工。
+
+calls 为已记账的调用数，reuse 为标记匹配项，check 包括首次检测和标记变化，unknown 为无法判断项。重复检查同一文件会重复计数。lastAt 为最近一次记账的北京时间。命中不能证明实际少读文件或节省额度。audited=false 表示本次记账未确认。旧脚本调用不会补录。
+
+本机 ~/.orca/yeye-agent-router/admission/reuse.sqlite 持续保存序号、时间、项目和任务的哈希值及分类计数，不保存路径明文、文件标记、源码或对话。

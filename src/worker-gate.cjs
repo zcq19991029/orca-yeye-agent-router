@@ -306,12 +306,54 @@ function reuse(root,args) {
   })
   return result
 }
-module.exports={run,snapshot,change,stamps,reuse}
+// Separate from admission locks. No file names, proofs, task text or command lines.
+function auditKey(root,scope) {
+  const path=require('node:fs').realpathSync.native(root)
+  return require('node:crypto').createHash('sha256')
+    .update(JSON.stringify([process.platform==='win32'?path.toLowerCase():path,scope])).digest('hex')
+}
+function auditedReuse(dir,root,args) {
+  const result=reuse(root,args)
+  try {
+    mkdirSync(dir,{recursive:true,mode:0o700})
+    const db=new DatabaseSync(join(dir,'reuse.sqlite'))
+    try {
+      db.exec(`PRAGMA busy_timeout=2000;
+        CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY AUTOINCREMENT,
+          at INTEGER,project TEXT,task TEXT,hits INTEGER,recheck INTEGER,unknown INTEGER);
+        CREATE INDEX IF NOT EXISTS by_project ON checks(project,id)`)
+      db.prepare('INSERT INTO checks(at,project,task,hits,recheck,unknown) VALUES(?,?,?,?,?,?)')
+        .run(Date.now(),auditKey(root),auditKey(root,args[0]),result.reuse.length,result.check.length,result.unknown.length)
+    } finally {db.close()}
+    return {ok:true,result,audited:true}
+  } catch {
+    return {ok:true,result,audited:false,warning:'本次检测未确认记账，检测结果仍可用'}
+  }
+}
+function audit(dir,root,args) {
+  const [after='0',scope]=args
+  if(args.length>2 || !/^\d+$/.test(after) || !Number.isSafeInteger(Number(after))) throw Error('请提供有效的起始序号')
+  const file=join(dir,'reuse.sqlite')
+  if(!require('node:fs').existsSync(file)) return {cursor:Number(after),calls:0,reuse:0,check:0,unknown:0,lastAt:null}
+  const db=new DatabaseSync(file,{readOnly:true})
+  try {
+    db.exec('PRAGMA busy_timeout=2000')
+    const row=db.prepare(`SELECT coalesce(max(id),?) cursor,count(*) calls,
+      coalesce(sum(hits),0) reuse,coalesce(sum(recheck),0) AS "check",
+      coalesce(sum(unknown),0) unknown,max(at) lastAt FROM checks
+      WHERE project=? AND id>? AND (? IS NULL OR task=?)`)
+      .get(Number(after),auditKey(root),Number(after),scope?1:null,scope?auditKey(root,scope):null)
+    if(row.lastAt!==null) row.lastAt=new Date(row.lastAt+8*3600000).toISOString().replace('Z','+08:00')
+    return {...row}
+  } finally {db.close()}
+}
+module.exports={run,snapshot,change,stamps,reuse,auditedReuse,audit}
 if(require.main===module) {
   try {
     const dir=join(homedir(),'.orca','yeye-agent-router','admission')
     const mode=process.argv[2]
-    const result=mode==='--reuse'?{ok:true,result:reuse(process.cwd(),process.argv.slice(3))}
+    const result=mode==='--reuse'?auditedReuse(dir,process.cwd(),process.argv.slice(3))
+      :mode==='--reuse-audit'?{ok:true,result:audit(dir,process.cwd(),process.argv.slice(3))}
       :mode==='--stamps'?{ok:true,result:stamps(process.cwd(),process.argv.slice(3))}
       :mode==='--change'?change(dir,...process.argv.slice(3,7))
       :mode==='--snapshot'?{ok:true,result:snapshot(dir,process.argv[3])}:run(process.argv.slice(2),dir)

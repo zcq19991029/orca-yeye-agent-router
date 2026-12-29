@@ -2,10 +2,52 @@ import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
 import { execFileSync as execGit } from 'node:child_process'
 import assert from 'node:assert/strict'
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
+import {mkdtempSync, rmSync, writeFileSync, readFileSync, existsSync} from 'node:fs'
+import {execFile} from 'node:child_process'
+import {promisify} from 'node:util'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import gate from '../src/worker-gate.cjs'
+
+test('审计按目录和任务隔离，增量查询只读，失败不影响检测',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'reuse-audit-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const root=process.cwd(),file=join(dir,'reuse.sqlite')
+  const query=(...args)=>gate.audit(dir,root,args)
+  assert.equal(query().calls,0)
+  assert.equal(existsSync(file),false)
+  const path='src/worker-gate.cjs',task='private-task-one'
+  const first=gate.auditedReuse(dir,root,[task,'-',path,'-','missing-file'])
+  assert.ok(first.audited)
+  const proof=first.result.check[0][1]
+  const base=query()
+  assert.deepEqual([base.calls,base.check,base.unknown],[1,1,1])
+  gate.auditedReuse(dir,root,['other','-',path])
+  gate.auditedReuse(dir,root,[task,proof,path])
+  const delta=query(String(base.cursor),task)
+  assert.deepEqual([delta.calls,delta.reuse,delta.check,delta.unknown],[1,1,0,0])
+  assert.match(delta.lastAt,/\+08:00$/)
+  assert.equal(query().calls,3)
+  assert.equal(query(String(delta.cursor)).calls,0)
+  assert.equal(gate.audit(dir,dir,[]).calls,0)
+  assert.throws(()=>query('-1'))
+  for(const value of [task,path,proof,root,'missing-file']) assert.ok(!readFileSync(file).includes(value))
+  const failed=gate.auditedReuse(file,root,[task,proof,path])
+  assert.equal(failed.audited,false)
+  assert.deepEqual(failed.result.reuse,[1])
+})
+
+test('多进程首次检测并发记账不漏计，查询不增加次数',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'reuse-parallel-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const invoke=async(...args)=>JSON.parse((await promisify(execFile)(process.execPath,
+    ['src/worker-gate.cjs',...args],{env:{...process.env,USERPROFILE:dir,HOME:dir}})).stdout)
+  const rows=await Promise.all(Array.from({length:6},()=>invoke('--reuse','demo','-','missing')))
+  assert.ok(rows.every(r=>r.audited))
+  const {result}=await invoke('--reuse-audit')
+  assert.deepEqual([result.calls,result.unknown],[6,6])
+  assert.deepEqual((await invoke('--reuse-audit')).result,result)
+})
 
 test('继续时批量复用，变更只补查相关文件，切换分支和任务使旧标记失效',t=>{
   const dir=mkdtempSync(join(tmpdir(),'yeye-reuse-'))
