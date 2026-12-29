@@ -85,3 +85,5 @@ calls 为已记账的调用数，reuse 为标记匹配项，check 包括首次�
 在同一仓库根目录使用固定脚本。公共文件用 project:-，同阶段文件用 stage:portal:-（阶段名限 1 至 64 位英文字母、数字、点、下划线或短横线），私有文件保持原语法。示例参数为 --reuse pageA project:- src/shared.ts stage:portal:- src/theme.css - src/pageA.ts。核实共享结论后执行 --reuse-confirm pageA project:A src/shared.ts stage:portal:B src/theme.css，A/B 替换为检测返回的相应摘要值。另一任务 pageB 使用同一共享选择器即可查询。
 
 共享索引在本机 reuse.sqlite 中仅保存路径与范围的组合哈希、标记摘要及来源任务哈希。摘要中的结论、标记与依赖仍需助手维护。crossProject 和 crossStage 表示同一仓库同分支的项目级与阶段级跨任务匹配，均是 reuse 的子集。旧版未确认的记录不能自动提升为共享记录。
+
+0190 起在仓库根目录用 --reuse-list 阶段名 [相关目录...] 查询当前分支已登记的项目和阶段项。只匹配 Git 索引中的路径，未跟踪文件需按已知路径单独检测。查询不读取源码、不写审计。对实际依赖执行 --reuse，按 confirmAfterReview 的序号核实新项或变化项。改过的共享文件须以最终版本重新比对，验收通过后再用 --reuse-confirm 更新。

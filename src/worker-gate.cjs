@@ -315,8 +315,47 @@ function reuse(root,args,shared=[]) {
 // Separate from admission locks. No file names, proofs, task text or command lines.
 function auditKey(root,scope) {
   const path=require('node:fs').realpathSync.native(root)
+  return scopedKey(process.platform==='win32'?path.toLowerCase():path,scope)
+}
+function scopedKey(root,scope) {
   return require('node:crypto').createHash('sha256')
-    .update(JSON.stringify([process.platform==='win32'?path.toLowerCase():path,scope])).digest('hex')
+    .update(JSON.stringify([root,scope])).digest('hex')
+}
+// Resolve hashes against the Git index without storing names or reading source.
+function listShared(dir,root,[stage,...folders]) {
+  if(!/^[a-zA-Z0-9_.-]{1,64}$/.test(stage||'') || folders.some(p=>!p || /[:\\]/.test(p) || p.startsWith('/') || p.split('/').includes('..')))
+    throw Error('请指定阶段名及可选的仓库相对目录')
+  const file=join(dir,'reuse.sqlite')
+  if(!require('node:fs').existsSync(file)) return []
+  const db=new DatabaseSync(file,{readOnly:true})
+  let saved
+  try {
+    db.exec('PRAGMA busy_timeout=2000')
+    if(!db.prepare("SELECT 1 FROM sqlite_master WHERE name='verified'").get()) return []
+    saved=new Map(db.prepare('SELECT key,digest FROM verified').all().map(r=>[r.key,r.digest]))
+  } finally {db.close()}
+  if(!saved.size) return []
+  const git=args=>{
+    const r=spawnSync('git',args,{cwd:root,encoding:'utf8',windowsHide:true,maxBuffer:32*1024*1024})
+    if(r.status!==0) throw Error('无法查询 Git 索引')
+    return r.stdout
+  }
+  const branch=git(['rev-parse','--abbrev-ref','HEAD']).trim()
+  if(!branch || branch==='HEAD' || git(['rev-parse','--show-prefix']).trim()) throw Error('请在有分支的仓库根目录查询')
+  const real=require('node:fs').realpathSync.native(root)
+  const base=process.platform==='win32'?real.toLowerCase():real
+  const found=[]
+  for(const path of new Set(git(['--literal-pathspecs','ls-files','-z','--',...folders]).split('\0').filter(Boolean))) {
+    for(const level of ['project','stage:'+stage]) {
+      const key=scopedKey(base,[branch,['shared',level],path])
+      if(saved.has(key)) found.push({path,selector:level+':-',key})
+    }
+  }
+  if(!found.length) return []
+  const entries=[]
+  reuse(root,['list',...found.flatMap(r=>[r.selector,r.path])],entries)
+  const actual=new Map(entries.map(e=>[e.key,e.digest]))
+  return found.map(({path,selector,key})=>({path,selector,state:!actual.has(key)?'unknown':saved.get(key)===actual.get(key)?'unchanged':'changed'}))
 }
 function sharedTables(db) {
   db.exec(`PRAGMA busy_timeout=2000;
@@ -352,12 +391,16 @@ function auditedReuse(dir,root,args) {
         CREATE INDEX IF NOT EXISTS by_project ON checks(project,id)`)
       sharedTables(db)
       db.exec('BEGIN IMMEDIATE')
-      const lookup=db.prepare('SELECT owner FROM verified WHERE key=? AND digest=?')
+      const lookup=db.prepare('SELECT owner,digest FROM verified WHERE key=?')
       const task=auditKey(root,args[0])
       const cross={project:[],stage:[]}
       for(const e of entries){
-        const saved=lookup.get(e.key,e.digest)
-        if(!saved) continue
+        const saved=lookup.get(e.key)
+        if(!saved || saved.digest!==e.digest) {
+          if(!result.confirmAfterReview) result.confirmAfterReview=[]
+          result.confirmAfterReview.push([e.index,saved?'changed':'new'])
+          continue
+        }
         if(e.auto) {
           ;(result.matched ??= []).push(result.check.find(([i])=>i===e.index))
           result.check=result.check.filter(([i])=>i!==e.index)
@@ -401,12 +444,13 @@ function audit(dir,root,args) {
     return {...row}
   } finally {db.close()}
 }
-module.exports={run,snapshot,change,stamps,reuse,auditedReuse,audit,confirmShared}
+module.exports={run,snapshot,change,stamps,reuse,auditedReuse,audit,confirmShared,listShared}
 if(require.main===module) {
   try {
     const dir=join(homedir(),'.orca','yeye-agent-router','admission')
     const mode=process.argv[2]
     const result=mode==='--reuse'?auditedReuse(dir,process.cwd(),process.argv.slice(3))
+      :mode==='--reuse-list'?{ok:true,result:listShared(dir,process.cwd(),process.argv.slice(3))}
       :mode==='--reuse-confirm'?{ok:true,result:confirmShared(dir,process.cwd(),process.argv.slice(3))}
       :mode==='--reuse-audit'?{ok:true,result:audit(dir,process.cwd(),process.argv.slice(3))}
       :mode==='--stamps'?{ok:true,result:stamps(process.cwd(),process.argv.slice(3))}
