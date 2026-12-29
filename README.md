@@ -77,3 +77,5 @@ orca plugin install https://github.com/zcq19991029/orca-yeye-agent-router
 calls 为已记账的调用数，reuse 为标记匹配项，check 包括首次检测和标记变化，unknown 为无法判断项。重复检查同一文件会重复计数。lastAt 为最近一次记账的北京时间。命中不能证明实际少读文件或节省额度。audited=false 表示本次记账未确认。旧脚本调用不会补录。
 
 本机 ~/.orca/yeye-agent-router/admission/reuse.sqlite 持续保存序号、时间、项目和任务的哈希值及分类计数，不保存路径明文、文件标记、源码或对话。
+
+0187 起，多轮开发在项目必读后、业务文件读取前运行 --reuse。保存阶段首次成功检测返回的 auditAfter（含 0），继续时沿用已核实标记。结束时运行 node 〈脚本路径〉 --reuse-audit 〈首次 auditAfter〉 〈任务代号〉，含本阶段首笔，排除历史与不同代号。记账失败须说明统计缺口，不能事后补跑。

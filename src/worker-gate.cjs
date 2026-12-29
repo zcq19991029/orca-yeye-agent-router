@@ -322,10 +322,11 @@ function auditedReuse(dir,root,args) {
         CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY AUTOINCREMENT,
           at INTEGER,project TEXT,task TEXT,hits INTEGER,recheck INTEGER,unknown INTEGER);
         CREATE INDEX IF NOT EXISTS by_project ON checks(project,id)`)
-      db.prepare('INSERT INTO checks(at,project,task,hits,recheck,unknown) VALUES(?,?,?,?,?,?)')
+      const receipt=db.prepare('INSERT INTO checks(at,project,task,hits,recheck,unknown) VALUES(?,?,?,?,?,?)')
         .run(Date.now(),auditKey(root),auditKey(root,args[0]),result.reuse.length,result.check.length,result.unknown.length)
+      // Audit uses an exclusive cursor. Include this call without a separate baseline query.
+      return {ok:true,result,audited:true,auditAfter:receipt.lastInsertRowid-1}
     } finally {db.close()}
-    return {ok:true,result,audited:true}
   } catch {
     return {ok:true,result,audited:false,warning:'本次检测未确认记账，检测结果仍可用'}
   }

@@ -23,7 +23,10 @@ test('审计按目录和任务隔离，增量查询只读，失败不影响检�
   const base=query()
   assert.deepEqual([base.calls,base.check,base.unknown],[1,1,1])
   gate.auditedReuse(dir,root,['other','-',path])
-  gate.auditedReuse(dir,root,[task,proof,path])
+  const next=gate.auditedReuse(dir,root,[task,proof,path])
+  assert.equal(first.auditAfter,0)
+  assert.equal(query(String(first.auditAfter),task).calls,2)
+  assert.equal(query(String(next.auditAfter),task).calls,1)
   const delta=query(String(base.cursor),task)
   assert.deepEqual([delta.calls,delta.reuse,delta.check,delta.unknown],[1,1,0,0])
   assert.match(delta.lastAt,/\+08:00$/)
@@ -34,7 +37,23 @@ test('审计按目录和任务隔离，增量查询只读，失败不影响检�
   for(const value of [task,path,proof,root,'missing-file']) assert.ok(!readFileSync(file).includes(value))
   const failed=gate.auditedReuse(file,root,[task,proof,path])
   assert.equal(failed.audited,false)
+  assert.equal(failed.auditAfter,undefined)
   assert.deepEqual(failed.result.reuse,[1])
+})
+
+test('续作核账包含本阶段首次调用，隔离历史与其他任务',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'reuse-stage-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const invoke=(...args)=>JSON.parse(execGit(process.execPath,
+    ['--no-warnings','src/worker-gate.cjs',...args],{env:{...process.env,USERPROFILE:dir,HOME:dir},encoding:'utf8'}))
+  const check=(task,mark='-')=>invoke('--reuse',task,mark,'src/worker.ts')
+  check('portal')
+  const first=check('portal')
+  check('parallel')
+  const next=check('portal',first.result.check[0][1])
+  assert.deepEqual(next.result.reuse,[1])
+  const stats=invoke('--reuse-audit',String(first.auditAfter),'portal').result
+  assert.deepEqual([stats.calls,stats.reuse,stats.check,stats.unknown],[2,1,1,0])
 })
 
 test('多进程首次检测并发记账不漏计，查询不增加次数',async t=>{
