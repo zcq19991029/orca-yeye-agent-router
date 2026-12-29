@@ -16,6 +16,7 @@ test('工作区并发、跨进程状态、异常回执与恢复', t=>{
       case 'worker-list': return {workers:[]}
       case 'worker-show': return jobs.get(a[3])
       case 'worker-start': {
+        assert.deepEqual(a.slice(2,4),['--worktree','id:'+ws])
         launches++
         if(uncertain) throw Error('timeout')
         const result={dispatchId:'ctx_'+launches,workspace:ws,stage:'working'}

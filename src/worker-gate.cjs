@@ -144,7 +144,7 @@ function run(argv,dir,cli=call,wait=()=>Atomics.wait(new Int32Array(new SharedAr
       db.exec('BEGIN IMMEDIATE')
       // A crash or ambiguous start must not silently give back a possibly occupied slot.
       try {
-        const result=cli(['orchestration','worker-start','--worktree','current',...args])
+        const result=cli(['orchestration','worker-start','--worktree','id:'+ws.id,...args])
         if(!result.dispatchId || result.workspace!==ws.id) throw Error('派工未确认')
         db.prepare('UPDATE slots SET dispatch=? WHERE ticket=?').run(result.dispatchId,ticket)
         db.exec('COMMIT')
