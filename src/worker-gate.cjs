@@ -37,6 +37,19 @@ function alive(pid) {
   catch(e) { return e.code!=='ESRCH' }
 }
 
+function finished(row,ws,result) {
+  if(result.dispatchId!==row.dispatch || result.workspace!==(row.receiptWs || ws)) throw Error('任务归属未确认')
+  return result.terminalState==='released' || result.stage==='settled'
+}
+
+function retire(db,ws,row) {
+  const removed=db.prepare('DELETE FROM slots WHERE ticket=? AND ws=? AND dispatch=?').run(row.ticket,ws,row.dispatch)
+  if(removed.changes) {
+    db.prepare('DELETE FROM display WHERE ticket=?').run(row.ticket)
+    if(row.receiptWs) db.prepare('DELETE FROM receipts WHERE ticket=?').run(row.ticket)
+  }
+}
+
 function run(argv,dir,cli=call,wait=()=>Atomics.wait(new Int32Array(new SharedArrayBuffer(4)),0,0,2500)) {
   const immediate=argv[0]==='--no-wait'
   if(immediate) argv=argv.slice(1)
@@ -52,11 +65,12 @@ function run(argv,dir,cli=call,wait=()=>Atomics.wait(new Int32Array(new SharedAr
     db.exec('PRAGMA busy_timeout=100000; CREATE TABLE IF NOT EXISTS slots(ticket TEXT PRIMARY KEY, ws TEXT NOT NULL, cap INTEGER NOT NULL, dispatch TEXT); CREATE TABLE IF NOT EXISTS waiting(seq INTEGER PRIMARY KEY, ws TEXT NOT NULL, ticket TEXT UNIQUE, pid INTEGER NOT NULL)')
     db.exec('CREATE TABLE IF NOT EXISTS display(ticket TEXT PRIMARY KEY,label TEXT,agent TEXT,effort TEXT,pid INTEGER)')
     db.exec("CREATE TABLE IF NOT EXISTS controls(ticket TEXT PRIMARY KEY,paused INTEGER NOT NULL)")
+    db.exec('CREATE TABLE IF NOT EXISTS receipts(ticket TEXT PRIMARY KEY,receiptWs TEXT NOT NULL)')
     const record=()=>db.prepare('INSERT OR REPLACE INTO display VALUES(?,?,?,?,?)').run(ticket,...display,process.pid)
     for (;;) {
       db.exec('BEGIN IMMEDIATE')
       db.exec('DELETE FROM display WHERE ticket NOT IN (SELECT ticket FROM slots UNION ALL SELECT ticket FROM waiting)')
-      const slots=db.prepare('SELECT * FROM slots WHERE ws=?').all(ws.id)
+      const slots=db.prepare('SELECT * FROM slots LEFT JOIN receipts USING(ticket) WHERE ws=?').all(ws.id)
       if(recover) {
         const row=slots.find(s=>s.ticket===argv[1] && !s.dispatch)
         if(!row || argv.length!==3) throw Error('未找到本项目的待核对记录')
@@ -106,12 +120,11 @@ function run(argv,dir,cli=call,wait=()=>Atomics.wait(new Int32Array(new SharedAr
           live.add(row.ticket)
         } else {
           const r=cli(['orchestration','worker-show','--dispatch',row.dispatch])
-          if(r.dispatchId!==row.dispatch || r.workspace!==ws.id) throw Error('任务归属未确认')
-          if(r.terminalState!=='released' && r.stage!=='settled') live.add(row.dispatch)
-          if(!live.has(row.dispatch)) {
-            db.prepare('DELETE FROM slots WHERE ticket=?').run(row.ticket)
+          if(finished(row,ws.id,r)) {
+            retire(db,ws.id,row)
             continue
           }
+          live.add(row.dispatch)
         }
         cap=Math.min(cap,row.cap)
       }
@@ -145,10 +158,12 @@ function run(argv,dir,cli=call,wait=()=>Atomics.wait(new Int32Array(new SharedAr
       // A crash or ambiguous start must not silently give back a possibly occupied slot.
       try {
         const result=cli(['orchestration','worker-start','--worktree','id:'+ws.id,...args])
-        if(!result.dispatchId || result.workspace!==ws.id) throw Error('派工未确认')
+        if(!result.dispatchId || !result.workspace) throw Error('派工未确认')
+        // Keep the exact receipt for accounting only. Never extend stop permissions.
+        if(result.workspace!==ws.id) db.prepare('INSERT INTO receipts VALUES(?,?)').run(ticket,result.workspace)
         db.prepare('UPDATE slots SET dispatch=? WHERE ticket=?').run(result.dispatchId,ticket)
         db.exec('COMMIT')
-        return {ok:true,dispatchId:result.dispatchId,taskId:result.taskId,runId:result.runId,limit:cap}
+        return {ok:true,dispatchId:result.dispatchId,taskId:result.taskId,runId:result.runId,limit:cap,...(result.workspace!==ws.id?{warning:'回执工作区不同，请核对实际文件落点，勿重复派发'}:{})}
       } catch {
         return {ok:false,code:'START_UNCONFIRMED',ticket,message:'请核对 Worker 列表，禁止重复派发'}
       }
@@ -173,9 +188,10 @@ function snapshot(dir,ws,cli=call) {
     const read=(table,cols,order)=>tables.includes(table)?db.prepare(
       'SELECT x.ticket,'+cols+','+fields+' FROM '+table+' x '+link+' WHERE x.ws=? '+order
     ).all(ws):[]
-    rows=[...read('slots','x.dispatch','ORDER BY x.rowid'),...read('waiting',tables.includes('controls')?'x.pid,(SELECT paused FROM controls WHERE ticket=x.ticket) AS paused':'x.pid','ORDER BY x.seq').filter(r=>alive(r.pid))]
+    const receipt=tables.includes('receipts')?',(SELECT receiptWs FROM receipts WHERE ticket=x.ticket) AS receiptWs':''
+    rows=[...read('slots','x.dispatch'+receipt,'ORDER BY x.rowid'),...read('waiting',tables.includes('controls')?'x.pid,(SELECT paused FROM controls WHERE ticket=x.ticket) AS paused':'x.pid','ORDER BY x.seq').filter(r=>alive(r.pid))]
   } finally { db.close() }
-  const items=[]
+  const items=[],done=[]
   let position=0
   for(const row of rows) {
     const item={ticket:row.ticket,dispatch:row.dispatch,title:row.label || '任务 '+(row.dispatch || row.ticket).slice(-6),agent:row.agent,effort:row.effort}
@@ -184,12 +200,22 @@ function snapshot(dir,ws,cli=call) {
     else {
       try {
         const result=cli(['orchestration','worker-show','--dispatch',row.dispatch])
-        if(result.workspace!==ws || result.dispatchId!==row.dispatch) throw Error('任务归属不符')
-        if(result.stage==='settled' || result.terminalState==='released') continue
+        if(finished(row,ws,result)) { done.push(row); continue }
+        if(row.receiptWs) { items.push({...item,state:'unknown'}); continue }
         const blocked=result.waitingOnHuman===true || result.waitingOnHuman==='yes' || ['waiting','blocked'].includes(result.state)
         items.push({...item,state:blocked?'blocked':'running'})
       } catch { items.push({...item,state:'unknown'}) }
     }
+  }
+  if(done.length) {
+    const writer=new DatabaseSync(file)
+    try {
+      writer.exec('PRAGMA busy_timeout=300; BEGIN IMMEDIATE')
+      for(const row of done) retire(writer,ws,row)
+      writer.exec('COMMIT')
+    } catch(e) {
+      if(e.errcode!==5) throw e // A concurrent launch holds the lock. Retry next refresh.
+    } finally { writer.close() }
   }
   const queue=items.filter(t=>t.state==='queued')
   queue.forEach((t,i)=>{

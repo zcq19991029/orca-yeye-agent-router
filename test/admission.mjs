@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { DatabaseSync } from 'node:sqlite'
 import assert from 'node:assert/strict'
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
@@ -197,4 +198,30 @@ test('上下文标记只核对指定文件，变化可见，缺失、越界及�
   assert.deepEqual(gate.stamps(dir,['demo.txt','missing','../demo.txt',file,'.']),[first,null,null,null,null])
   writeFileSync(file,'second')
   assert.notEqual(gate.stamps(dir,['demo.txt'])[0],first)
+})
+
+test('跨窗口回执不丢号，拒绝错配，释放后刷新实际清除名额',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'yeye-receipt-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  let workspace='window',terminalState='active'
+  const cli=a=>({
+    current:{worktree:{id:'project',hostId:'local'}},
+    'worker-list':{workers:[]},
+    'worker-start':{dispatchId:'ctx_one',workspace:'window'},
+    'worker-show':{dispatchId:'ctx_one',workspace,terminalState}
+  })[a[1]]
+  const start=()=>gate.run(['--no-wait','1','--agent','codex','--model','demo','--spec','test'],dir,cli)
+  assert.equal(start().dispatchId,'ctx_one')
+  assert.equal(start().code,'LIMIT_REACHED')
+  const view=()=>gate.snapshot(dir,'project',cli)
+  terminalState='released'
+  workspace='other'
+  assert.equal(view()[0].state,'unknown')
+  workspace='window'
+  assert.deepEqual(view(),[])
+  const db=new DatabaseSync(join(dir,'slots.sqlite'),{readOnly:true})
+  try {
+    for(const table of ['slots','receipts','display']) assert.equal(db.prepare('SELECT count(*) n FROM '+table).get().n,0)
+  } finally {db.close()}
+  assert.equal(start().ok,true)
 })
