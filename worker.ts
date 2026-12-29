@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.29-0184'
+const LOCAL_PLUGIN_VERSION = '2026.12.29-0185'
 
 const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
   // HyperFrames 官方 10 个视频创作 Skills
@@ -2580,6 +2580,38 @@ function writeSystemClipboard(text: string): Promise<{ ok: boolean; error?: stri
 
 
 // Only manage chats launched through this panel. No shell interpolation or transcript logging.
+function stableGate(folder:string):string {
+  const dir=path.join(os.homedir(),'.orca','yeye-agent-router')
+  const target=path.join(dir,'worker-gate.cjs')
+  const marker='// Managed by yeye-agent-router\n'
+  const code=marker+`const fs=require('node:fs'), path=require('node:path')
+const folder=${JSON.stringify(folder)}
+let entry
+try {
+  const hash=fs.readFileSync(path.join(folder,'current'),'utf8').trim()
+  if(!/^[a-f0-9]{64}$/.test(hash)) throw Error()
+  entry=path.join(folder,hash,'src','worker-gate.cjs')
+  if(!fs.statSync(entry).isFile() || path.relative(fs.realpathSync(folder),fs.realpathSync(entry))!==path.join(hash,'src','worker-gate.cjs')) throw Error()
+} catch {
+  console.error(JSON.stringify({ok:false,code:'GATE_UNAVAILABLE',message:'当前插件入口不可用，请检查安装状态，勿重复派工'}))
+  process.exit(1)
+}
+process.argv[1]=entry
+require('node:module').runMain(entry)
+`
+  fs.mkdirSync(dir,{recursive:true,mode:0o700})
+  if(fs.existsSync(target)) {
+    const old=fs.readFileSync(target,'utf8')
+    if(old===code) return target
+    if(!old.startsWith(marker)) throw Error('固定入口路径已有其他文件，未覆盖')
+  }
+  const tmp=target+'.'+process.pid+'.'+Date.now()+'.tmp'
+  fs.writeFileSync(tmp,code,{flag:'wx',mode:0o600})
+  try { fs.renameSync(tmp,target) }
+  catch(err) { fs.unlinkSync(tmp); throw err }
+  return target
+}
+
 function workerGatePath(): string {
   for (const root of resolvePluginsDataRoots()) {
     for (const key of ['zcq19991029.yeye-agent-router','local.yeye-agent-router']) {
@@ -2588,8 +2620,9 @@ function workerGatePath(): string {
       const hash = fs.readFileSync(path.join(folder,'current'),'utf8').trim()
       if (!/^[a-f0-9]{64}$/.test(hash)) continue
       const file = path.join(folder, hash, 'src', 'worker-gate.cjs')
-      if (fs.statSync(file).isFile()) return file
-    } catch { /* try another installed location */ }
+      if (!fs.statSync(file).isFile()) continue
+    } catch { continue }
+    return stableGate(folder)
     }
   }
   throw new Error('未找到插件限流脚本，请更新插件后重新启动协作')
@@ -2696,6 +2729,7 @@ function registerManaged(orca: OrcaWorkerApi) {
 }
 
 export default function activate(orca: OrcaWorkerApi): void {
+  try { workerGatePath() } catch { /* Retry on first use and surface errors there. */ }
   registerManaged(orca)
   orca.panels.handle('routing.get', async () => loadConfig(orca))
   orca.panels.handle('env.detect', async () => detectHostEnv(true))

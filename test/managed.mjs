@@ -3,8 +3,42 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { stripTypeScriptTypes } from 'node:module'
+import fs from 'node:fs'
+import path from 'node:path'
+import os from 'node:os'
+import {spawnSync} from 'node:child_process'
 
 const worker = readFileSync(new URL('../src/worker.ts', import.meta.url), 'utf8')
+test('同一固定入口随 current 升级和回滚，保留项目目录、参数及退出码，失效时拒绝旧版',t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'路由 测试-'))
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}))
+  const folder=path.join(root,'plugins','zcq19991029.yeye-agent-router')
+  const current=path.join(folder,'current')
+  const versions=['a'.repeat(64),'b'.repeat(64)]
+  for(const hash of versions){
+    const dir=path.join(folder,hash,'src')
+    fs.mkdirSync(dir,{recursive:true})
+    fs.writeFileSync(path.join(dir,'worker-gate.cjs'),`if(require.main===module) console.log(JSON.stringify(['${hash}',process.cwd(),...process.argv.slice(2)]));process.exitCode=3`)
+  }
+  fs.writeFileSync(current,versions[0])
+  const code=worker.slice(worker.indexOf('function stableGate('),worker.indexOf('function autoCli('))
+  const resolve=new Function('fs','os','path','resolvePluginsDataRoots',stripTypeScriptTypes(code)+';return workerGatePath')(
+    fs,{homedir:()=>root},path,()=>[path.join(root,'plugins-data')])
+  const entry=resolve()
+  assert.equal(entry,path.join(root,'.orca','yeye-agent-router','worker-gate.cjs'))
+  const args=['--reuse','含 空格','-','demo.ts']
+  const run=()=>spawnSync(process.execPath,[entry,...args],{cwd:root,encoding:'utf8'})
+  for(const hash of [...versions,versions[0]]){
+    fs.writeFileSync(current,hash)
+    const result=run()
+    assert.equal(result.status,3,result.stderr)
+    assert.deepEqual(JSON.parse(result.stdout),[hash,root,...args])
+  }
+  for(const hash of ['../bad','c'.repeat(64)]){
+    fs.writeFileSync(current,hash)
+    assert.equal(JSON.parse(run().stderr).code,'GATE_UNAVAILABLE')
+  }
+})
 const source = worker.match(/^const STORAGE_KEY = .*$/m)[0] + '\n' + worker.slice(worker.indexOf('function autoCli('), worker.indexOf('export default function activate'))
 const make = new Function('setInterval', 'loadConfig', 'const CORE_SKILL_SLUG="orca-supervised-orchestration";const workerGatePath=()=>"worker-gate.cjs";'+stripTypeScriptTypes(source) +
   '\nreturn {registerManaged, connect: fn => {autoCli = fn}}')
