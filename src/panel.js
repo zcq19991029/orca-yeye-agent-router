@@ -1669,11 +1669,17 @@
   }
   syncRoleAvailability();
   $('copyBtn').addEventListener('click', async () => {
-    const text = await buildPrompt().catch(()=>null);
-    if (text === null) return flashButton($('copyBtn'), '请检查设置', 'state-danger');
-    if (!text) return flashButton($('copyBtn'), '请先启用角色', 'state-danger');
-    const res = await orcaApi.plugin.request('clipboard.copy', { text }).catch(() => null);
-    flashButton($('copyBtn'), res && res.ok ? '已复制 ✓' : '复制失败', res && res.ok ? 'state-ok' : 'state-danger');
+    const btn = $('copyBtn');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    try {
+      const text = await buildPrompt().catch(()=>null);
+      if (text === null) return flashButton($('copyBtn'), '请检查设置', 'state-danger');
+      if (!text) return flashButton($('copyBtn'), '请先启用角色', 'state-danger');
+      const res = await orcaApi.plugin.request('clipboard.copy', { text }).catch(() => null);
+      const version = text.match(/^协作指令版本 v[\d.]+-(\d+)/m)?.[1];
+      flashButton(btn, res && res.ok ? (version ? '已复制 '+version+' ✓' : '已复制 ✓') : '复制失败', res && res.ok ? 'state-ok' : 'state-danger');
+    } finally { syncRoleAvailability(); }
   });
 
   // 使用下面的 Skills：只把已开开关的 Skill 调用清单复制出来（与「协作指令」完全独立）

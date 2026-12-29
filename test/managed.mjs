@@ -40,7 +40,7 @@ test('同一固定入口随 current 升级和回滚，保留项目目录、参�
   }
 })
 const source = worker.match(/^const STORAGE_KEY = .*$/m)[0] + '\n' + worker.slice(worker.indexOf('function autoCli('), worker.indexOf('export default function activate'))
-const make = new Function('setInterval', 'loadConfig', 'const CORE_SKILL_SLUG="orca-supervised-orchestration";const workerGatePath=()=>"worker-gate.cjs";'+stripTypeScriptTypes(source) +
+const make = new Function('setInterval', 'loadConfig', worker.match(/^const LOCAL_PLUGIN_VERSION = .*$/m)[0]+';const CORE_SKILL_SLUG="orca-supervised-orchestration";const workerGatePath=()=>"worker-gate.cjs";'+stripTypeScriptTypes(source) +
   '\nreturn {registerManaged, connect: fn => {autoCli = fn}}')
 
 function setup() {
@@ -64,6 +64,7 @@ test('原生对话按启用角色数生成指令，显式加载协作技能且�
     assert.match(data,/--reuse-audit 0 任务代号/)
     assert.match(data,/worker-release/)
     assert.equal(data.split('\n')[0],'$orca-supervised-orchestration')
+    assert.match(data.split('\n')[1],/^协作指令版本 v\d{4}\.\d{2}\.\d{2}-\d+（固定入口）$/)
     assert.match(data,/技能缺失或不支持/)
     assert.match(data,/在途助手.*增量整理状态/)
     assert.doesNotMatch(data,/禁用|codex|astra|worker-start/i)
