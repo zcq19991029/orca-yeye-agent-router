@@ -63,6 +63,7 @@ test('原生对话按启用角色数生成指令，显式加载协作技能且�
     assert.match(data,/--reuse.*传结论、标记和缺口/)
     assert.match(data,/即使不派工也必须执行.*继续前先运行.*--reuse /)
     assert.match(data,/--reuse-audit auditAfter 任务代号.*零调用须说明原因/)
+    assert.match(data,/--reuse-report .*skip.*partial.*verify.*--reuse-stats/)
     assert.match(data,/--reuse-list .*project:- .*stage:portal:- /)
     assert.match(data,/confirmAfterReview.*最终标记.*--reuse-confirm/)
     assert.match(data,/worker-release/)

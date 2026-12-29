@@ -9,6 +9,41 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import gate from '../src/worker-gate.cjs'
 
+test('跳读反馈按阶段更正，隔离助手与任务，不把命中、局部读取或复查当成节省',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'reuse-feedback-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const root=process.cwd(),path='src/panel.js',other='src/panel.css'
+  const stats=(...args)=>gate.savings(dir,root,args)
+  const report=(...args)=>gate.report(dir,root,args)
+  assert.equal(stats().total.calls,0)
+  const a=gate.auditedReuse(dir,root,['task','-',path,'-',other])
+  const b=gate.auditedReuse(dir,root,['task',a.result.check[0][1],path,'-',other])
+  const first=String(a.auditAfter),hit=b.receipt+':1:skip'
+  assert.equal(stats().total.bytes,0)
+  assert.throws(()=>report('task',first,'main',hit,b.receipt+':2:skip'))
+  assert.equal(stats().total.reported,0)
+  assert.throws(()=>report('wrong',first,'main',hit))
+  assert.throws(()=>report('task',first,'main',hit,hit))
+  for(let i=0;i<2;i++) report('task',first,'main',hit,b.receipt+':2:partial:3')
+  const bytes=readFileSync(path).length
+  const s=stats().total
+  assert.deepEqual([s.reported,s.skip,s.reads,s.repeats,s.bytes,s.estimatedTokens],[2,1,3,2,bytes,Math.round(bytes/4)])
+  report('task',first,'worker',b.receipt+':1:read')
+  assert.equal(stats(first,'task','worker').total.bytes,0)
+  assert.equal(stats(first,'task','main').total.skip,1)
+  assert.equal(stats(first,'task','-','2000-01-01').total.calls,0)
+  assert.equal(stats(first,'other').total.calls,0)
+  assert.equal(gate.savings(dir,dir).total.calls,0)
+  report('task',first,'main',b.receipt+':1:verify:2')
+  const final=stats()
+  assert.deepEqual([final.total.bytes,final.total.verify,final.total.hitRead,final.total.repeats],[0,1,2,3])
+  assert.equal(final.actualInput,null)
+  gate.auditedReuse(dir,root,['new','-',other])
+  assert.equal(stats().latest.reported,0)
+  assert.equal(stats().total.calls,3)
+  for(const value of [path,other,'private-name',root,a.result.check[0][1]]) assert.ok(!readFileSync(join(dir,'reuse.sqlite')).includes(value))
+})
+
 test('换页共享须确认，阶段、私有任务、工作树和变化隔离',t=>{
   const dir=mkdtempSync(join(tmpdir(),'reuse-share-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))
@@ -80,6 +115,16 @@ test('续作核账包含本阶段首次调用，隔离历史与其他任务',t=>
   assert.deepEqual(next.result.reuse,[1])
   const stats=invoke('--reuse-audit',String(first.auditAfter),'portal').result
   assert.deepEqual([stats.calls,stats.reuse,stats.check,stats.unknown],[2,1,1,0])
+  const cursor=String(first.auditAfter)
+  const report=invoke('--reuse-report','portal',cursor,'main',next.receipt+':1:skip')
+  assert.equal(report.result.reported,1)
+  const brief=invoke('--reuse-stats',cursor,'portal').result
+  assert.equal(brief.total.skip,1)
+  assert.equal(brief.recent,undefined)
+  const panel=invoke('--panel-stats',process.cwd(),'--json').result
+  assert.equal(panel.recent[0].id,next.receipt)
+  assert.equal(panel.latest.bytes,readFileSync('src/worker.ts').length)
+  assert.equal(panel.total.skip,1)
 })
 
 test('多进程首次检测并发记账不漏计，查询不增加次数',async t=>{

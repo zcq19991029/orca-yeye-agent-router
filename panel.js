@@ -1538,6 +1538,55 @@
     if (!r?.ok) throw new Error(r?.error || '未收到宿主回执，请核对会话');
     return r.data;
   }
+  let statsRequest=0
+  const statsBox=$('reuseStats'), statsButton=$('reuseStatsBtn')
+  function renderSavings(data) {
+    statsBox.replaceChildren()
+    const add=(parent,tag,text)=>{
+      const el=document.createElement(tag)
+      el.textContent=text
+      parent.append(el)
+      return el
+    }
+    const heading=add(statsBox,'div','上下文节省 · 当前项目')
+    const refresh=add(heading,'button','刷新')
+    refresh.className='btn btn-xs btn-outline'
+    refresh.type='button'
+    refresh.onclick=loadSavings
+    if(!data.total.calls) { add(statsBox,'p','当前项目还没有复用检测记录。'); return }
+    const fmt=n=>Number(n).toLocaleString('zh-CN')
+    const table=add(statsBox,'table','')
+    const header=add(table,'tr','')
+    for(const title of ['指标','最近任务','项目累计']) add(header,'th',title)
+    for(const [title,key] of [['检测项次','items'],['标记匹配','hits'],['助手反馈','reported'],['报告读取次数','reads'],['其中复读','repeats'],['整份跳读','skip'],['局部读取','partial'],['验收读取','verify'],['匹配后仍读','hitRead'],['避免输入 B','bytes'],['粗估 Token','estimatedTokens']]){
+      const row=add(table,'tr','')
+      add(row,'th',title)
+      for(const s of [data.latest,data.total]){
+        const cell=add(row,'td',!s.reported && !['items','hits','reported'].includes(key)?'—':fmt(s[key]))
+        if(key==='estimatedTokens') cell.className='saving-value'
+      }
+    }
+    add(statsBox,'p','最近任务按同一代号合计。读取数仅含助手反馈，— 表示未反馈。复读含同文件不同片段。仅整份跳读按 4 字节约 1 Token 粗估，实际用量未知。')
+    const details=add(statsBox,'details','')
+    add(details,'summary','最近 '+data.recent.length+' 次检测 · 北京时间')
+    for(const r of data.recent) add(details,'p',r.time+' · #'+r.id+'\n匹配 '+r.hits+'/'+r.items+' · '+(r.reported?'跳读 '+r.skip+' · 约 '+fmt(r.estimatedTokens)+' Token':'未反馈'))
+  }
+  async function loadSavings(){
+    const id=++statsRequest, workspace=activeId
+    statsBox.textContent=workspace?'正在读取统计…':'未识别当前本机项目'
+    if(!workspace) return
+    try {
+      const data=await control('reuseStats',{workspace})
+      if(id===statsRequest && workspace===activeId && !statsBox.hidden) renderSavings(data)
+    } catch {
+      if(id===statsRequest) statsBox.textContent='统计暂不可用，请重新展开。'
+    }
+  }
+  statsButton.addEventListener('click',()=>{
+    statsBox.hidden=!statsBox.hidden
+    statsButton.setAttribute('aria-expanded',String(!statsBox.hidden))
+    if(!statsBox.hidden) loadSavings()
+  })
   let queueBusy = false, queueProject = '';
   let changingQueue=false, hadTasks=false;
   function queueActions(row,t,project) {
@@ -1649,7 +1698,9 @@
     locating=true;
     try {
       const w=await control('active').catch(()=>null);
+      const previous=activeId
       activeId=w?.id || '';
+      if(previous!==activeId && !statsBox.hidden) loadSavings()
       $('queueWorkspace').textContent=activeId ? '当前项目 · '+w.path.split(/[\\/]/).pop() : '未识别本机项目，队列不可用。仍可复制指令。';
       await refreshQueue();
     } finally { locating=false; }

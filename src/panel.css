@@ -398,6 +398,19 @@ html[data-theme="light"] .zone-tone-filter { color: #be185d !important; }
   white-space: nowrap;
 }
 .hub-zone-head .scan-inline { flex: none; }
+#reuseStatsBtn { margin-left:auto; white-space:nowrap; }
+#reuseStatsBtn + .scan-inline { margin-left:0; }
+#reuseStats { margin:8px 0; padding:10px; border-radius:10px; background:color-mix(in srgb,currentColor 5%,transparent); font-size:12px; }
+#reuseStats[hidden] { display:none; }
+#reuseStats > div { display:flex; align-items:center; justify-content:space-between; font-weight:600; }
+#reuseStats table { width:100%; font-variant-numeric:tabular-nums; border-collapse:collapse; margin:6px 0; }
+#reuseStats :is(td,th) { text-align:right; padding:4px 1px; overflow-wrap:anywhere; }
+#reuseStats th:first-child { text-align:left; font-weight:400; }
+#reuseStats tr:nth-child(even) { background:color-mix(in srgb,currentColor 4%,transparent); }
+#reuseStats .saving-value { font-weight:700; color:var(--ok); }
+#reuseStats p { white-space:pre-line; color:var(--muted); font-size:11px; line-height:1.55; margin:6px 0; }
+#reuseStats summary { cursor:pointer; }
+#reuseStats details { max-height:200px; overflow:auto; }
 .scan-inline.ok {
   color: var(--ok);
   border-color: color-mix(in srgb, var(--ok) 45%, transparent);

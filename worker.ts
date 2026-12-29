@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.29-0190'
+const LOCAL_PLUGIN_VERSION = '2026.12.30-0191'
 
 const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
   // HyperFrames 官方 10 个视频创作 Skills
@@ -2694,6 +2694,7 @@ function captainBrief(roles:RoleRoute[], single=false) {
     '换任务先用同一脚本 --reuse-list 阶段名 相关目录 找出已登记项（同阶段沿用同名），再按实际依赖批量检测：--reuse pageB project:- 公共文件 stage:portal:- 阶段文件 - 页面文件。主动纳入反复使用的组件、接口、样式与验收规范，不为命中率加无关项。',
     '核实 confirmAfterReview 中的新项和变化项。若本轮改过共享文件，验收前用 --reuse 重取最终标记并核对改动。验收后用 --reuse-confirm 任务代号 带前缀的新标记 相对路径 ... 批量登记核实项，摘要保留阶段名、标记、范围、结论和依赖，勿重复确认未变项。说明未登记原因。',
     '记录本阶段首次检测的 auditAfter。只跳过摘要标记一致且依赖未变的相同范围，缺摘要时局部核实，保留必读和独立验收。阶段结束用同一脚本 --reuse-audit auditAfter 任务代号（代入首次返回的数字）核账，简报调用、匹配、跨任务匹配、待核对、未知及实际跳读依据。未执行、记账失败或零调用须说明原因，禁止事后补跑凑数。纯问答和只读监控不建标。',
+    '结束前按助手反馈实际读取情况：同一脚本 --reuse-report 任务代号 首次auditAfter 助手代号 receipt:序号:结果[:读取次数] ...。代入返回的数字，每文件只报最终状态。仅命中且确定原本需全文重读并完全跳过才用 skip；局部 partial、正常 read、验收 verify，次数填实数，未知不报。用 --reuse-stats 首次auditAfter 任务代号 查询，汇报跳读、复读、避免字节和粗估 Token，未反馈或无用量数据如实说明。',
     'QUEUED 保留进程等待，回执不明先核对，勿重派。若技能缺失或不支持，按以下简版执行：',
     '小任务直接做。复用摘要，只补读变化。仅传目标、路径、已知结论、写入边界和验收标准，不转发整段会话。同一阶段先向在途助手追加变化，依赖或同文件写入串行。等待 worker_done，独立验收后仅对本次可回收助手执行 worker-release 并确认释放。按项目规则增量整理状态。'
   ].join('\n')
@@ -2703,6 +2704,13 @@ function registerManaged(orca: OrcaWorkerApi) {
   const hint:ProjectHint = {identity:'',project:{id:'',path:''}}
   let emptyQueue = ''
   async function run(q:any) {
+    if (q.action === 'reuseStats') {
+      const current=await activeProject(orca)
+      if(!q.workspace || current.id!==q.workspace) throw Error('工作区已切换')
+      const stats=await autoCli([workerGatePath(),'--panel-stats',current.path],'node')
+      if((await activeProject(orca)).id!==current.id) throw Error('工作区已切换')
+      return stats
+    }
     if (q.action === 'queueChange') {
       if (!['cancel','pause','resume','stop','up','down'].includes(q.op) || !q.ticket || !q.workspace) throw new Error('无效的任务操作')
       if ((await activeProject(orca)).id !== q.workspace) throw Error('工作区已切换')

@@ -269,11 +269,11 @@ function change(dir,ws,ticket,action,dispatch,cli=call) {
   } finally {db.close()}
 }
 // Compare only metadata for explicitly named files. Never read file contents or persist paths.
-function stamps(root,files) {
+function stamps(root,files,metadata) {
   const {lstatSync}=require('node:fs')
   const {isAbsolute}=require('node:path')
   if (!files.length) throw Error('请指定项目内相对路径')
-  return files.map(file=>{
+  return files.map((file,index)=>{
     const parts=file.split(/[\\/]/)
     if (isAbsolute(file) || parts.some(p=>!p || p==='..' || p.includes(':'))) return null
     let location=root
@@ -284,18 +284,20 @@ function stamps(root,files) {
         stat=lstatSync(location,{bigint:true})
         if (stat.isSymbolicLink()) return null
       }
-      return stat.isFile() ? [stat.size,stat.mtimeNs,stat.ctimeNs].map(n=>n.toString(36)).join('.') : null
+      if(!stat.isFile()) return null
+      if(metadata) metadata[index]={bytes:Number(stat.size),identity:stat.ino?String(stat.dev)+'/'+stat.ino:location}
+      return [stat.size,stat.mtimeNs,stat.ctimeNs].map(n=>n.toString(36)).join('.')
     } catch { return null }
   })
 }
 // Stateless: each proof travels with one verified conclusion, never with file contents.
-function reuse(root,args,shared=[]) {
+function reuse(root,args,shared=[],metadata) {
   const [scope,...pairs]=args
   if(!scope?.trim() || !pairs.length || pairs.length%2) throw Error('请给出任务代号及成对的旧标记和相对路径')
   const git=spawnSync('git',['rev-parse','--abbrev-ref','HEAD'],{cwd:root,windowsHide:true,encoding:'utf8'})
   const branch=git.status===0 && git.stdout.trim()
   const paths=pairs.filter((_,i)=>i%2)
-  const marks=stamps(root,paths)
+  const marks=stamps(root,paths,metadata)
   const result={reuse:[],check:[],unknown:[]}
   marks.forEach((mark,i)=>{
     const input=pairs[2*i]
@@ -379,8 +381,8 @@ function confirmShared(dir,root,args) {
   } finally {db.close()}
 }
 function auditedReuse(dir,root,args) {
-  const entries=[]
-  const result=reuse(root,args,entries)
+  const entries=[],metadata=[]
+  const result=reuse(root,args,entries,metadata)
   try {
     mkdirSync(dir,{recursive:true,mode:0o700})
     const db=new DatabaseSync(join(dir,'reuse.sqlite'))
@@ -390,6 +392,12 @@ function auditedReuse(dir,root,args) {
           at INTEGER,project TEXT,task TEXT,hits INTEGER,recheck INTEGER,unknown INTEGER);
         CREATE INDEX IF NOT EXISTS by_project ON checks(project,id)`)
       sharedTables(db)
+      db.exec(`CREATE TABLE IF NOT EXISTS samples(
+        id INTEGER,pos INTEGER,item TEXT,bytes INTEGER,hit INTEGER,PRIMARY KEY(id,pos));
+        CREATE TABLE IF NOT EXISTS feedback(
+        phase INTEGER,item TEXT,actor TEXT,id INTEGER,pos INTEGER,outcome TEXT,reads INTEGER,
+        PRIMARY KEY(phase,item,actor));
+        CREATE INDEX IF NOT EXISTS by_detection ON feedback(id,pos)`)
       db.exec('BEGIN IMMEDIATE')
       const lookup=db.prepare('SELECT owner,digest FROM verified WHERE key=?')
       const task=auditKey(root,args[0])
@@ -413,9 +421,12 @@ function auditedReuse(dir,root,args) {
       const receipt=db.prepare('INSERT INTO checks(at,project,task,hits,recheck,unknown) VALUES(?,?,?,?,?,?)')
         .run(Date.now(),auditKey(root),auditKey(root,args[0]),result.reuse.length,result.check.length,result.unknown.length)
       if(cross.project.length || cross.stage.length) db.prepare('INSERT INTO cross_hits VALUES(?,?,?)').run(receipt.lastInsertRowid,cross.project.length,cross.stage.length)
+      const sample=db.prepare('INSERT INTO samples VALUES(?,?,?,?,?)')
+      const hits=new Set(result.reuse)
+      metadata.forEach(({bytes,identity},i)=>sample.run(receipt.lastInsertRowid,i+1,auditKey(root,['file',identity]),bytes,Number(hits.has(i+1))))
       db.exec('COMMIT')
       // Audit uses an exclusive cursor. Include this call without a separate baseline query.
-      return {ok:true,result,audited:true,auditAfter:receipt.lastInsertRowid-1}
+      return {ok:true,result,audited:true,auditAfter:receipt.lastInsertRowid-1,receipt:receipt.lastInsertRowid}
     } finally {db.close()}
   } catch {
     return {ok:true,result,audited:false,warning:'本次检测未确认记账，检测结果仍可用'}
@@ -444,11 +455,97 @@ function audit(dir,root,args) {
     return {...row}
   } finally {db.close()}
 }
-module.exports={run,snapshot,change,stamps,reuse,auditedReuse,audit,confirmShared,listShared}
+function report(dir,root,[task,after,actor,...rows]) {
+  if(!task || !/^\d+$/.test(after) || !Number.isSafeInteger(+after) || !actor || actor==='-' || !rows.length)
+    throw Error('请提供任务、首次 auditAfter、助手代号和反馈项')
+  const file=join(dir,'reuse.sqlite')
+  if(!require('node:fs').existsSync(file)) throw Error('未找到检测记录')
+  const db=new DatabaseSync(file)
+  try {
+    db.exec('PRAGMA busy_timeout=2000; BEGIN IMMEDIATE')
+    const phase=Number(after)+1
+    const project=auditKey(root),owner=auditKey(root,task)
+    if(!db.prepare('SELECT 1 FROM checks WHERE id=? AND project=? AND task=?').get(phase,project,owner))
+      throw Error('阶段起点与项目或任务不符')
+    const lookup=db.prepare('SELECT item,hit FROM samples JOIN checks USING(id) WHERE id=? AND pos=? AND project=? AND task=?')
+    const save=db.prepare(`INSERT INTO feedback VALUES(?,?,?,?,?,?,?)
+      ON CONFLICT(phase,item,actor) DO UPDATE SET id=excluded.id,pos=excluded.pos,outcome=excluded.outcome,reads=excluded.reads`)
+    const who=auditKey(root,['actor',actor]),seen=new Set()
+    for(const row of rows){
+      const m=/^(\d+):(\d+):(skip|partial|read|verify)(?::([1-9]\d{0,5}))?$/.exec(row)
+      if(!m || +m[1]<phase || (m[3]==='skip' && m[4])) throw Error('反馈格式或回执范围错误')
+      const item=lookup.get(+m[1],+m[2],project,owner)
+      if(!item || (m[3]==='skip' && !item.hit)) throw Error('检测项不存在或未命中，不能登记跳读')
+      if(seen.has(item.item)) throw Error('同一文件请合并为一项最终反馈')
+      seen.add(item.item)
+      save.run(phase,item.item,who,+m[1],+m[2],m[3],m[3]==='skip'?0:Number(m[4]||1))
+    }
+    db.exec('COMMIT')
+    return {reported:seen.size}
+  } finally {db.close()}
+}
+
+function savings(dir,root,[after='0',task='-',actor='-',day='-']=[]) {
+  if(!/^\d+$/.test(after) || !Number.isSafeInteger(+after) || (day!=='-' && !/^\d{4}-\d\d-\d\d$/.test(day))) throw Error('统计筛选条件错误')
+  const empty=()=>({calls:0,items:0,hits:0,reported:0,skip:0,partial:0,read:0,verify:0,reads:0,repeats:0,hitRead:0,bytes:0,estimatedTokens:0})
+  const result={total:empty(),latest:empty(),recent:[],actualInput:null,actualOutput:null}
+  const file=join(dir,'reuse.sqlite')
+  if(!require('node:fs').existsSync(file)) return result
+  const db=new DatabaseSync(file,{readOnly:true})
+  try {
+    db.exec('PRAGMA busy_timeout=2000; BEGIN')
+    const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name)
+    if(!tables.includes('checks')) return result
+    const modern=tables.includes('feedback')
+    const who=actor==='-'?null:auditKey(root,['actor',actor])
+    const checks=db.prepare(`SELECT id,task,at,hits,hits+recheck+unknown items FROM checks
+      WHERE project=? AND id>? AND (?='-' OR task=?) AND (?='-' OR date(at/1000,'unixepoch','+8 hours')=?)
+      ORDER BY id DESC`).all(auditKey(root),+after,task,auditKey(root,task),day,day)
+    const feedback=modern && db.prepare(`SELECT outcome,reads,bytes,hit FROM feedback JOIN samples USING(id,pos)
+      WHERE id=? AND (? IS NULL OR actor=?)`)
+    let latestTask
+    for(const c of checks){
+      const rows=modern?feedback.all(c.id,who,who):[]
+      if(who && !rows.length) continue
+      const one=empty()
+      one.calls=1
+      one.items=who?rows.length:c.items
+      one.hits=who?rows.reduce((n,r)=>n+r.hit,0):c.hits
+      for(const r of rows){
+        one.reported++
+        one[r.outcome]++
+        one.reads+=r.reads
+        one.repeats+=Math.max(0,r.reads-1)
+        if(r.outcome==='skip') one.bytes+=r.bytes
+        else one.hitRead+=r.hit
+      }
+      latestTask??=c.task
+      for(const key of Object.keys(one)){
+        result.total[key]+=one[key]
+        if(c.task===latestTask) result.latest[key]+=one[key]
+      }
+      one.estimatedTokens=Math.round(one.bytes/4)
+      if(result.recent.length<20) result.recent.push({...one,id:c.id,time:new Date(c.at+28800000).toISOString().slice(0,16).replace('T',' ')})
+    }
+    result.total.estimatedTokens=Math.round(result.total.bytes/4)
+    result.latest.estimatedTokens=Math.round(result.latest.bytes/4)
+    return result
+  } finally {db.close()}
+}
+module.exports={run,snapshot,change,stamps,reuse,auditedReuse,audit,confirmShared,listShared,report,savings}
 if(require.main===module) {
   try {
     const dir=join(homedir(),'.orca','yeye-agent-router','admission')
     const mode=process.argv[2]
+    const args=process.argv.slice(3)
+    if(args.at(-1)==='--json') args.pop()
+    if(mode==='--reuse-report' || mode==='--reuse-stats' || mode==='--panel-stats'){
+      const root=mode==='--panel-stats'?args.shift():process.cwd()
+      const result=mode==='--reuse-report'?report(dir,root,args):savings(dir,root,args)
+      if(mode==='--reuse-stats') delete result.recent
+      console.log(JSON.stringify({ok:true,result}))
+      return
+    }
     const result=mode==='--reuse'?auditedReuse(dir,process.cwd(),process.argv.slice(3))
       :mode==='--reuse-list'?{ok:true,result:listShared(dir,process.cwd(),process.argv.slice(3))}
       :mode==='--reuse-confirm'?{ok:true,result:confirmShared(dir,process.cwd(),process.argv.slice(3))}

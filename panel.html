@@ -72,10 +72,12 @@
           <div class="hub-zone" id="zoneSplit">
             <div class="hub-zone-head">
               <span class="hub-zone-title zone-tone-split">智能调度</span>
+              <button id="reuseStatsBtn" type="button" class="btn btn-xs btn-outline" aria-expanded="false" aria-controls="reuseStats" title="上下文节省统计">▥ 统计</button>
               <button id="scanBtn" type="button" class="btn btn-xs btn-outline scan-inline" data-orig-label="重扫本机 Agent" title="重新识别本机已安装的 Agent 与可用模型，更新下方分工卡片的可选项">
                 <span class="btn-label">重扫本机 Agent</span>
               </button>
             </div>
+            <section id="reuseStats" hidden aria-live="polite" aria-label="上下文节省统计"></section>
             <div class="action-bar zone-cta-bar">
               <button id="copyBtn" type="button" class="btn btn-primary btn-duo" title="复制后粘贴到当前 Orca 对话，和任务一起发送"><span aria-hidden="true" class="btn-ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg></span><span class="btn-label">复制协作指令</span></button>
               <button id="addRoleBtn" type="button" class="btn btn-violet btn-duo" title="新增一条自定义子代理分工角色">
