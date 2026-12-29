@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.29-0187'
+const LOCAL_PLUGIN_VERSION = '2026.12.29-0188'
 
 const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
   // HyperFrames 官方 10 个视频创作 Skills
@@ -2690,7 +2690,8 @@ function captainBrief(roles:RoleRoute[], single=false) {
     '工作区最多同时运行 '+routes.length+' 个 Worker。仅从项目根目录通过此入口派工，禁止绕过或嵌套派工：',
     'node "'+workerGatePath()+'" '+routes.length+' --agent <id> --model <id> [--effort <档位>] --task-title "<无敏感信息的短标题>" --spec "<精简任务>"',
     '多轮开发即使不派工也必须执行。完成项目必读后，在目标仓库根目录首次读业务文件或继续前先运行 node "'+workerGatePath()+'" --reuse 任务代号 旧标记 相对路径 ...（首次填 -，继续沿用代号和已核实标记，依赖一并比对）。给助手传结论、标记和缺口。',
-    '记录本阶段首次检测的 auditAfter。只跳过已核实且依赖未变的相同范围，变化时只补查差异，保留必读和独立验收。阶段结束用同一脚本 --reuse-audit auditAfter 任务代号（代入首次返回的数字）核账，简报调用、匹配、待核对、未知数。匹配不等于实际跳读。未执行、记账失败或零调用须说明原因，禁止事后补跑凑数。纯问答和只读监控不建标。',
+    '换任务也要把实际依赖的公共组件、阶段规范与页面文件一起检测。示例：--reuse pageB project:- 公共文件 stage:portal:- 阶段文件 - 页面文件。同阶段沿用阶段名。首次或变化时核实共享项后，用同一脚本 --reuse-confirm 任务代号 带前缀的新标记 相对路径 ... 登记共享项，摘要保留标记、范围、结论及依赖。换页继续用 project:- 和 stage:portal:- 自动匹配。',
+    '记录本阶段首次检测的 auditAfter。只跳过摘要标记一致且依赖未变的相同范围，缺摘要时局部核实，保留必读和独立验收。阶段结束用同一脚本 --reuse-audit auditAfter 任务代号（代入首次返回的数字）核账，简报调用、匹配、跨任务匹配、待核对、未知及实际跳读依据。未执行、记账失败或零调用须说明原因，禁止事后补跑凑数。纯问答和只读监控不建标。',
     'QUEUED 保留进程等待，回执不明先核对，勿重派。若技能缺失或不支持，按以下简版执行：',
     '小任务直接做。复用摘要，只补读变化。仅传目标、路径、已知结论、写入边界和验收标准，不转发整段会话。同一阶段先向在途助手追加变化，依赖或同文件写入串行。等待 worker_done，独立验收后仅对本次可回收助手执行 worker-release 并确认释放。按项目规则增量整理状态。'
   ].join('\n')

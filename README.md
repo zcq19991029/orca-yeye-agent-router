@@ -79,3 +79,9 @@ calls 为已记账的调用数，reuse 为标记匹配项，check 包括首次�
 本机 ~/.orca/yeye-agent-router/admission/reuse.sqlite 持续保存序号、时间、项目和任务的哈希值及分类计数，不保存路径明文、文件标记、源码或对话。
 
 0187 起，多轮开发在项目必读后、业务文件读取前运行 --reuse。保存阶段首次成功检测返回的 auditAfter（含 0），继续时沿用已核实标记。结束时运行 node 〈脚本路径〉 --reuse-audit 〈首次 auditAfter〉 〈任务代号〉，含本阶段首笔，排除历史与不同代号。记账失败须说明统计缺口，不能事后补跑。
+
+## 跨任务复用（0188）
+
+在同一仓库根目录使用固定脚本。公共文件用 project:-，同阶段文件用 stage:portal:-（阶段名限 1 至 64 位英文字母、数字、点、下划线或短横线），私有文件保持原语法。示例参数为 --reuse pageA project:- src/shared.ts stage:portal:- src/theme.css - src/pageA.ts。核实共享结论后执行 --reuse-confirm pageA project:A src/shared.ts stage:portal:B src/theme.css，A/B 替换为检测返回的相应摘要值。另一任务 pageB 使用同一共享选择器即可查询。
+
+共享索引在本机 reuse.sqlite 中仅保存路径与范围的组合哈希、标记摘要及来源任务哈希。摘要中的结论、标记与依赖仍需助手维护。crossProject 和 crossStage 表示同一仓库同分支的项目级与阶段级跨任务匹配，均是 reuse 的子集。旧版未确认的记录不能自动提升为共享记录。

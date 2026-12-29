@@ -289,7 +289,7 @@ function stamps(root,files) {
   })
 }
 // Stateless: each proof travels with one verified conclusion, never with file contents.
-function reuse(root,args) {
+function reuse(root,args,shared=[]) {
   const [scope,...pairs]=args
   if(!scope?.trim() || !pairs.length || pairs.length%2) throw Error('请给出任务代号及成对的旧标记和相对路径')
   const git=spawnSync('git',['rev-parse','--abbrev-ref','HEAD'],{cwd:root,windowsHide:true,encoding:'utf8'})
@@ -298,11 +298,17 @@ function reuse(root,args) {
   const marks=stamps(root,paths)
   const result={reuse:[],check:[],unknown:[]}
   marks.forEach((mark,i)=>{
+    const input=pairs[2*i]
+    const group=/^(project|stage:[a-zA-Z0-9_.-]{1,64}):(-|[a-f0-9]{24})$/.exec(input)
+    if(!group && /^(project|stage):/.test(input)) throw Error('共享标记格式错误')
     if(!mark || !branch || branch==='HEAD') return result.unknown.push(i+1)
+    const domain=group?['shared',group[1]]:scope
     const proof=require('node:crypto').createHash('sha256')
-      .update(JSON.stringify([root,branch,scope,paths[i],mark])).digest('hex').slice(0,24)
-    if(pairs[2*i]===proof) result.reuse.push(i+1)
-    else result.check.push([i+1,proof])
+      .update(JSON.stringify([root,branch,domain,paths[i],mark])).digest('hex').slice(0,24)
+    const token=group?group[1]+':'+proof:proof
+    if(group) shared.push({index:i+1,key:auditKey(root,[branch,domain,paths[i]]),digest:auditKey(root,token),level:group[1]==='project'?'project':'stage',auto:group[2]==='-'})
+    if(input===token) result.reuse.push(i+1)
+    else result.check.push([i+1,token])
   })
   return result
 }
@@ -312,8 +318,30 @@ function auditKey(root,scope) {
   return require('node:crypto').createHash('sha256')
     .update(JSON.stringify([process.platform==='win32'?path.toLowerCase():path,scope])).digest('hex')
 }
+function sharedTables(db) {
+  db.exec(`PRAGMA busy_timeout=2000;
+    CREATE TABLE IF NOT EXISTS verified(key TEXT PRIMARY KEY,digest TEXT,owner TEXT);
+    CREATE TABLE IF NOT EXISTS cross_hits(id INTEGER PRIMARY KEY,projectHits INTEGER,stageHits INTEGER)`)
+}
+function confirmShared(dir,root,args) {
+  const entries=[]
+  const current=reuse(root,args,entries)
+  if(!entries.length || current.reuse.length!==entries.length || current.check.length || current.unknown.length)
+    throw Error('只能确认已核实且未变化的共享标记，请重新核对相关片段')
+  mkdirSync(dir,{recursive:true,mode:0o700})
+  const db=new DatabaseSync(join(dir,'reuse.sqlite'))
+  try {
+    sharedTables(db)
+    db.exec('BEGIN IMMEDIATE')
+    const save=db.prepare('INSERT OR REPLACE INTO verified VALUES(?,?,?)')
+    for(const e of entries) save.run(e.key,e.digest,auditKey(root,args[0]))
+    db.exec('COMMIT')
+    return {confirmed:entries.length}
+  } finally {db.close()}
+}
 function auditedReuse(dir,root,args) {
-  const result=reuse(root,args)
+  const entries=[]
+  const result=reuse(root,args,entries)
   try {
     mkdirSync(dir,{recursive:true,mode:0o700})
     const db=new DatabaseSync(join(dir,'reuse.sqlite'))
@@ -322,8 +350,27 @@ function auditedReuse(dir,root,args) {
         CREATE TABLE IF NOT EXISTS checks(id INTEGER PRIMARY KEY AUTOINCREMENT,
           at INTEGER,project TEXT,task TEXT,hits INTEGER,recheck INTEGER,unknown INTEGER);
         CREATE INDEX IF NOT EXISTS by_project ON checks(project,id)`)
+      sharedTables(db)
+      db.exec('BEGIN IMMEDIATE')
+      const lookup=db.prepare('SELECT owner FROM verified WHERE key=? AND digest=?')
+      const task=auditKey(root,args[0])
+      const cross={project:[],stage:[]}
+      for(const e of entries){
+        const saved=lookup.get(e.key,e.digest)
+        if(!saved) continue
+        if(e.auto) {
+          ;(result.matched ??= []).push(result.check.find(([i])=>i===e.index))
+          result.check=result.check.filter(([i])=>i!==e.index)
+          result.reuse.push(e.index)
+        }
+        if(saved.owner!==task && result.reuse.includes(e.index)) cross[e.level].push(e.index)
+      }
+      result.reuse.sort((a,b)=>a-b)
+      if(entries.length) result.cross=cross
       const receipt=db.prepare('INSERT INTO checks(at,project,task,hits,recheck,unknown) VALUES(?,?,?,?,?,?)')
         .run(Date.now(),auditKey(root),auditKey(root,args[0]),result.reuse.length,result.check.length,result.unknown.length)
+      if(cross.project.length || cross.stage.length) db.prepare('INSERT INTO cross_hits VALUES(?,?,?)').run(receipt.lastInsertRowid,cross.project.length,cross.stage.length)
+      db.exec('COMMIT')
       // Audit uses an exclusive cursor. Include this call without a separate baseline query.
       return {ok:true,result,audited:true,auditAfter:receipt.lastInsertRowid-1}
     } finally {db.close()}
@@ -335,25 +382,32 @@ function audit(dir,root,args) {
   const [after='0',scope]=args
   if(args.length>2 || !/^\d+$/.test(after) || !Number.isSafeInteger(Number(after))) throw Error('请提供有效的起始序号')
   const file=join(dir,'reuse.sqlite')
-  if(!require('node:fs').existsSync(file)) return {cursor:Number(after),calls:0,reuse:0,check:0,unknown:0,lastAt:null}
+  const empty={cursor:Number(after),calls:0,reuse:0,check:0,unknown:0,lastAt:null,crossProject:0,crossStage:0}
+  if(!require('node:fs').existsSync(file)) return empty
   const db=new DatabaseSync(file,{readOnly:true})
   try {
     db.exec('PRAGMA busy_timeout=2000')
+    const tables=db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name)
+    if(!tables.includes('checks')) return empty
+    const linked=tables.includes('cross_hits')
     const row=db.prepare(`SELECT coalesce(max(id),?) cursor,count(*) calls,
+      ${linked?'coalesce(sum(projectHits),0) crossProject,coalesce(sum(stageHits),0) crossStage':'0 crossProject,0 crossStage'},
       coalesce(sum(hits),0) reuse,coalesce(sum(recheck),0) AS "check",
       coalesce(sum(unknown),0) unknown,max(at) lastAt FROM checks
+      ${linked?'LEFT JOIN cross_hits USING(id)':''}
       WHERE project=? AND id>? AND (? IS NULL OR task=?)`)
       .get(Number(after),auditKey(root),Number(after),scope?1:null,scope?auditKey(root,scope):null)
     if(row.lastAt!==null) row.lastAt=new Date(row.lastAt+8*3600000).toISOString().replace('Z','+08:00')
     return {...row}
   } finally {db.close()}
 }
-module.exports={run,snapshot,change,stamps,reuse,auditedReuse,audit}
+module.exports={run,snapshot,change,stamps,reuse,auditedReuse,audit,confirmShared}
 if(require.main===module) {
   try {
     const dir=join(homedir(),'.orca','yeye-agent-router','admission')
     const mode=process.argv[2]
     const result=mode==='--reuse'?auditedReuse(dir,process.cwd(),process.argv.slice(3))
+      :mode==='--reuse-confirm'?{ok:true,result:confirmShared(dir,process.cwd(),process.argv.slice(3))}
       :mode==='--reuse-audit'?{ok:true,result:audit(dir,process.cwd(),process.argv.slice(3))}
       :mode==='--stamps'?{ok:true,result:stamps(process.cwd(),process.argv.slice(3))}
       :mode==='--change'?change(dir,...process.argv.slice(3,7))

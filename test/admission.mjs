@@ -9,6 +9,32 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import gate from '../src/worker-gate.cjs'
 
+test('换页共享须确认，阶段、私有任务、工作树和变化隔离',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'reuse-share-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const a='src/worker.ts',b='src/panel.js',c='src/panel.css'
+  const run=(task,stage='portal',root=process.cwd())=>gate.auditedReuse(dir,root,[task,'project:-',a,'stage:'+stage+':-',b,'-',c])
+  const first=run('grant')
+  const [[,p],[,s],[,privateMark]]=first.result.check
+  assert.equal(run('skills').result.reuse.length,0)
+  const confirm=(...args)=>gate.confirmShared(dir,process.cwd(),['grant',...args])
+  assert.throws(()=>confirm(p,a,privateMark,c))
+  assert.throws(()=>confirm(p,b))
+  assert.equal(confirm(p,a,s,b).confirmed,2)
+  const second=run('skills')
+  assert.deepEqual(second.result.matched,[[1,p],[2,s]])
+  assert.deepEqual(second.result.reuse,[1,2])
+  assert.deepEqual(second.result.cross,{project:[1],stage:[2]})
+  assert.notEqual(second.result.check[0][1],privateMark)
+  assert.deepEqual(run('grant').result.cross,{project:[],stage:[]})
+  assert.deepEqual(run('other','different').result.reuse,[1])
+  assert.deepEqual(run('other','portal',dir).result.reuse,[])
+  const stats=gate.audit(dir,process.cwd(),[String(second.auditAfter),'skills'])
+  assert.deepEqual([stats.calls,stats.reuse,stats.crossProject,stats.crossStage],[1,2,1,1])
+  assert.throws(()=>run('bad',''))
+  for(const val of [a,p,s,'grant','portal']) assert.ok(!readFileSync(join(dir,'reuse.sqlite')).includes(val))
+})
+
 test('审计按目录和任务隔离，增量查询只读，失败不影响检测',t=>{
   const dir=mkdtempSync(join(tmpdir(),'reuse-audit-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))
@@ -79,15 +105,22 @@ test('继续时批量复用，变更只补查相关文件，切换分支和任�
   git('init','-b','main')
   git('-c','user.email=test@example.invalid','-c','user.name=test','-c','commit.gpgsign=false','commit','--allow-empty','-m','test')
   const [[,a],[,b]]=check().check
+  const shared=()=>gate.auditedReuse(dir,dir,['pageB','project:-','entry','stage:v1:-','routes']).result
+  const [[,entry],[,routes]]=gate.reuse(dir,['pageA','project:-','entry','stage:v1:-','routes']).check
+  gate.confirmShared(dir,dir,['pageA',entry,'entry',routes,'routes'])
+  assert.deepEqual(shared().reuse,[1,2])
   assert.deepEqual(check('portal',a,b),{reuse:[1,2],check:[],unknown:[]})
   assert.deepEqual(check('other',a,b).reuse,[])
   assert.deepEqual(check('portal',b,a).reuse,[])
   writeFileSync(join(dir,'routes'),'changed')
+  assert.deepEqual(shared().reuse,[1])
+  assert.throws(()=>gate.confirmShared(dir,dir,['pageA',routes,'routes']))
   const delta=check('portal',a,b)
   assert.deepEqual(delta.reuse,[1])
   assert.deepEqual(delta.check.map(x=>x[0]),[2])
   assert.doesNotMatch(JSON.stringify(delta),/entry|routes|private/)
   git('checkout','-b','other')
+  assert.deepEqual(shared().reuse,[])
   assert.deepEqual(check('portal',a,delta.check[0][1]).reuse,[])
   assert.deepEqual(gate.reuse(dir,['portal','-','../entry','-','missing']).unknown,[1,2])
 })
