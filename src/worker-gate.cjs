@@ -288,11 +288,33 @@ function stamps(root,files) {
     } catch { return null }
   })
 }
-module.exports={run,snapshot,change,stamps}
+// Stateless: each proof travels with one verified conclusion, never with file contents.
+function reuse(root,args) {
+  const [scope,...pairs]=args
+  if(!scope?.trim() || !pairs.length || pairs.length%2) throw Error('请给出任务代号及成对的旧标记和相对路径')
+  const git=spawnSync('git',['rev-parse','--abbrev-ref','HEAD'],{cwd:root,windowsHide:true,encoding:'utf8'})
+  const branch=git.status===0 && git.stdout.trim()
+  const paths=pairs.filter((_,i)=>i%2)
+  const marks=stamps(root,paths)
+  const result={reuse:[],check:[],unknown:[]}
+  marks.forEach((mark,i)=>{
+    if(!mark || !branch || branch==='HEAD') return result.unknown.push(i+1)
+    const proof=require('node:crypto').createHash('sha256')
+      .update(JSON.stringify([root,branch,scope,paths[i],mark])).digest('hex').slice(0,24)
+    if(pairs[2*i]===proof) result.reuse.push(i+1)
+    else result.check.push([i+1,proof])
+  })
+  return result
+}
+module.exports={run,snapshot,change,stamps,reuse}
 if(require.main===module) {
   try {
     const dir=join(homedir(),'.orca','yeye-agent-router','admission')
-    const result=process.argv[2]==='--stamps'?{ok:true,result:stamps(process.cwd(),process.argv.slice(3))}:process.argv[2]==='--change'?change(dir,...process.argv.slice(3,7)):process.argv[2]==='--snapshot'?{ok:true,result:snapshot(dir,process.argv[3])}:run(process.argv.slice(2),dir)
+    const mode=process.argv[2]
+    const result=mode==='--reuse'?{ok:true,result:reuse(process.cwd(),process.argv.slice(3))}
+      :mode==='--stamps'?{ok:true,result:stamps(process.cwd(),process.argv.slice(3))}
+      :mode==='--change'?change(dir,...process.argv.slice(3,7))
+      :mode==='--snapshot'?{ok:true,result:snapshot(dir,process.argv[3])}:run(process.argv.slice(2),dir)
     console.log(JSON.stringify(result))
     if(!result.ok) process.exitCode=result.code==='LIMIT_REACHED'?3:2
   } catch(e) {

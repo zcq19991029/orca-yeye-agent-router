@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.29-0182'
+const LOCAL_PLUGIN_VERSION = '2026.12.29-0183'
 
 const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
   // HyperFrames 官方 10 个视频创作 Skills
@@ -2655,6 +2655,7 @@ function captainBrief(roles:RoleRoute[], single=false) {
     '启用角色（名称、助手、模型、档位、范围），派工前核实可用性，不擅自替换：'+JSON.stringify(routes),
     '工作区最多同时运行 '+routes.length+' 个 Worker。仅从项目根目录通过此入口派工，禁止绕过或嵌套派工：',
     'node "'+workerGatePath()+'" '+routes.length+' --agent <id> --model <id> [--effort <档位>] --task-title "<无敏感信息的短标题>" --spec "<精简任务>"',
+    '继续或追加任务先看已有结论和未完成项。多轮任务在目标项目根目录用同一脚本 --reuse 任务代号 旧标记 相对路径 ... 批量比对（首次填 -）。只复用已核实且依赖未变的对应片段，变化时只查差异。给助手传结论、标记和缺口，禁止重复全量探索。',
     'QUEUED 保留进程等待，回执不明先核对，勿重派。若技能缺失或不支持，按以下简版执行：',
     '小任务直接做。复用摘要，只补读变化。仅传目标、路径、已知结论、写入边界和验收标准，不转发整段会话。同一阶段先向在途助手追加变化，依赖或同文件写入串行。等待 worker_done，独立验收后仅对本次可回收助手执行 worker-release 并确认释放。按项目规则增量整理状态。'
   ].join('\n')

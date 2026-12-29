@@ -1,10 +1,35 @@
 import test from 'node:test'
 import { DatabaseSync } from 'node:sqlite'
+import { execFileSync as execGit } from 'node:child_process'
 import assert from 'node:assert/strict'
 import {mkdtempSync, rmSync, writeFileSync} from 'node:fs'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import gate from '../src/worker-gate.cjs'
+
+test('继续时批量复用，变更只补查相关文件，切换分支和任务使旧标记失效',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'yeye-reuse-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const git=(...args)=>execGit('git',args,{cwd:dir,stdio:'ignore'})
+  const check=(scope='portal',a='-',b='-')=>gate.reuse(dir,[scope,a,'entry',b,'routes'])
+  writeFileSync(join(dir,'entry'),'private')
+  writeFileSync(join(dir,'routes'),'old')
+  assert.deepEqual(check().unknown,[1,2])
+  git('init','-b','main')
+  git('-c','user.email=test@example.invalid','-c','user.name=test','-c','commit.gpgsign=false','commit','--allow-empty','-m','test')
+  const [[,a],[,b]]=check().check
+  assert.deepEqual(check('portal',a,b),{reuse:[1,2],check:[],unknown:[]})
+  assert.deepEqual(check('other',a,b).reuse,[])
+  assert.deepEqual(check('portal',b,a).reuse,[])
+  writeFileSync(join(dir,'routes'),'changed')
+  const delta=check('portal',a,b)
+  assert.deepEqual(delta.reuse,[1])
+  assert.deepEqual(delta.check.map(x=>x[0]),[2])
+  assert.doesNotMatch(JSON.stringify(delta),/entry|routes|private/)
+  git('checkout','-b','other')
+  assert.deepEqual(check('portal',a,delta.check[0][1]).reuse,[])
+  assert.deepEqual(gate.reuse(dir,['portal','-','../entry','-','missing']).unknown,[1,2])
+})
 
 test('工作区并发、跨进程状态、异常回执与恢复', t=>{
   const dir=mkdtempSync(join(tmpdir(),'yeye-admission-test-'))

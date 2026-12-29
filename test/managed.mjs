@@ -26,6 +26,7 @@ test('原生对话按启用角色数生成指令，显式加载协作技能且�
     assert.ok(data.includes('worker-gate.cjs" '+parallel+' --agent'))
     assert.match(data,/沿用用户选定.*手动换窗/)
     assert.match(data,/不转发整段会话/)
+    assert.match(data,/--reuse.*传结论、标记和缺口/)
     assert.match(data,/worker-release/)
     assert.equal(data.split('\n')[0],'$orca-supervised-orchestration')
     assert.match(data,/技能缺失或不支持/)
