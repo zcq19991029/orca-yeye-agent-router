@@ -304,11 +304,12 @@ function reuse(root,args,shared=[],metadata) {
     const group=/^(project|stage:[a-zA-Z0-9_.-]{1,64}):(-|[a-f0-9]{24})$/.exec(input)
     if(!group && /^(project|stage):/.test(input)) throw Error('共享标记格式错误')
     if(!mark || !branch || branch==='HEAD') return result.unknown.push(i+1)
+    if(metadata) metadata[i].revision=auditKey(root,[branch,paths[i],mark])
     const domain=group?['shared',group[1]]:scope
     const proof=require('node:crypto').createHash('sha256')
       .update(JSON.stringify([root,branch,domain,paths[i],mark])).digest('hex').slice(0,24)
     const token=group?group[1]+':'+proof:proof
-    if(group) shared.push({index:i+1,key:auditKey(root,[branch,domain,paths[i]]),digest:auditKey(root,token),level:group[1]==='project'?'project':'stage',auto:group[2]==='-'})
+    if(group) shared.push({index:i+1,key:auditKey(root,[branch,domain,paths[i]]),digest:auditKey(root,token),level:group[1]==='project'?'project':'stage',auto:group[2]==='-',stage:group[1].split(':')[1],branch})
     if(input===token) result.reuse.push(i+1)
     else result.check.push([i+1,token])
   })
@@ -324,7 +325,7 @@ function scopedKey(root,scope) {
     .update(JSON.stringify([root,scope])).digest('hex')
 }
 // Resolve hashes against the Git index without storing names or reading source.
-function listShared(dir,root,[stage,...folders]) {
+function listShared(dir,root,[stage,...folders],discover=false) {
   if(!/^[a-zA-Z0-9_.-]{1,64}$/.test(stage||'') || folders.some(p=>!p || /[:\\]/.test(p) || p.startsWith('/') || p.split('/').includes('..')))
     throw Error('请指定阶段名及可选的仓库相对目录')
   const file=join(dir,'reuse.sqlite')
@@ -346,9 +347,21 @@ function listShared(dir,root,[stage,...folders]) {
   if(!branch || branch==='HEAD' || git(['rev-parse','--show-prefix']).trim()) throw Error('请在有分支的仓库根目录查询')
   const real=require('node:fs').realpathSync.native(root)
   const base=process.platform==='win32'?real.toLowerCase():real
+  const levels=new Set([stage])
+  if(discover) {
+    const catalog=join(dir,'stage-index.sqlite')
+    if(require('node:fs').existsSync(catalog)){
+      const index=new DatabaseSync(catalog,{readOnly:true})
+      try {
+        for(const row of index.prepare('SELECT name FROM stages WHERE context=?').all(auditKey(root,['stages',branch]))) levels.add(row.name)
+      } finally {index.close()}
+    }
+    for(const name of discover) levels.add(name)
+  }
   const found=[]
+  const domains=['project',...Array.from(levels,n=>'stage:'+n)]
   for(const path of new Set(git(['--literal-pathspecs','ls-files','-z','--',...folders]).split('\0').filter(Boolean))) {
-    for(const level of ['project','stage:'+stage]) {
+    for(const level of domains) {
       const key=scopedKey(base,[branch,['shared',level],path])
       if(saved.has(key)) found.push({path,selector:level+':-',key})
     }
@@ -358,6 +371,47 @@ function listShared(dir,root,[stage,...folders]) {
   reuse(root,['list',...found.flatMap(r=>[r.selector,r.path])],entries)
   const actual=new Map(entries.map(e=>[e.key,e.digest]))
   return found.map(({path,selector,key})=>({path,selector,state:!actual.has(key)?'unknown':saved.get(key)===actual.get(key)?'unchanged':'changed'}))
+}
+// Only public stage codes, never task labels or file paths. Older hashes can
+// be located by directory components and explicit legacy names.
+function rememberStages(dir,root,entries) {
+  const stages=entries.filter(e=>e.stage)
+  if(!stages.length) return
+  const db=new DatabaseSync(join(dir,'stage-index.sqlite'))
+  try {
+    db.exec('PRAGMA busy_timeout=2000;CREATE TABLE IF NOT EXISTS stages(context TEXT,name TEXT,PRIMARY KEY(context,name))')
+    const add=db.prepare('INSERT OR IGNORE INTO stages VALUES(?,?)')
+    for(const e of stages) add.run(auditKey(root,['stages',e.branch]),e.stage)
+  } finally {db.close()}
+}
+function planStages(dir,root,[folder,...legacy]) {
+  const valid=n=>/^[a-zA-Z0-9_.-]{1,64}$/.test(n)
+  if(!folder || /^(?:[\\/]|[A-Za-z]:)/.test(folder) || legacy.some(n=>!valid(n))) throw Error('请提供模块相对目录及可选的历史阶段代号')
+  folder=folder.replace(/\\/g,'/').split('/').filter(n=>n && n!=='.').join('/')||'.'
+  const names=folder.split('/').filter(n=>valid(n) && n!=='.')
+  const fallback='scope-'+auditKey(root,['module',folder]).slice(0,12)
+  const candidates=listShared(dir,root,[fallback,folder],[...names,...legacy])
+  const counts=new Map(),byPath=new Map()
+  for(const item of candidates){
+    const stage=item.selector.split(':')[1]
+    if(item.selector.startsWith('stage:')){
+      const count=counts.get(stage)||{stage,files:0,unchanged:0}
+      count.files++
+      if(item.state==='unchanged') count.unchanged++
+      counts.set(stage,count)
+    }
+    if(!byPath.has(item.path)) byPath.set(item.path,[])
+    byPath.get(item.path).push(item)
+  }
+  const ranked=[...counts.values()].sort((a,b)=>b.files-a.files||b.unchanged-a.unchanged||a.stage.localeCompare(b.stage))
+  const suggested=ranked[0]?.stage||fallback
+  const items=[]
+  for(const [path,rows] of byPath){
+    const selected=rows.find(r=>r.selector==='stage:'+suggested+':-')||rows.find(r=>r.selector==='project:-')
+    const alternatives=rows.filter(r=>r!==selected).map(({selector,state})=>({selector,state}))
+    items.push({path,selector:selected?.selector||null,state:selected?.state||'review',...(alternatives.length?{alternatives}:{})})
+  }
+  return {suggested,ranked,items}
 }
 function sharedTables(db) {
   db.exec(`PRAGMA busy_timeout=2000;
@@ -370,6 +424,7 @@ function confirmShared(dir,root,args) {
   if(!entries.length || current.reuse.length!==entries.length || current.check.length || current.unknown.length)
     throw Error('只能确认已核实且未变化的共享标记，请重新核对相关片段')
   mkdirSync(dir,{recursive:true,mode:0o700})
+  rememberStages(dir,root,entries)
   const db=new DatabaseSync(join(dir,'reuse.sqlite'))
   try {
     sharedTables(db)
@@ -397,7 +452,9 @@ function auditedReuse(dir,root,args) {
         CREATE TABLE IF NOT EXISTS feedback(
         phase INTEGER,item TEXT,actor TEXT,id INTEGER,pos INTEGER,outcome TEXT,reads INTEGER,
         PRIMARY KEY(phase,item,actor));
-        CREATE INDEX IF NOT EXISTS by_detection ON feedback(id,pos)`)
+        CREATE INDEX IF NOT EXISTS by_detection ON feedback(id,pos);
+        CREATE TABLE IF NOT EXISTS revisions(task TEXT,revision TEXT,id INTEGER,pos INTEGER,PRIMARY KEY(task,revision));
+        CREATE TABLE IF NOT EXISTS repeat_detail(phase INTEGER,item TEXT,actor TEXT,needed INTEGER,avoidable INTEGER,PRIMARY KEY(phase,item,actor))`)
       db.exec('BEGIN IMMEDIATE')
       const lookup=db.prepare('SELECT owner,digest FROM verified WHERE key=?')
       const task=auditKey(root,args[0])
@@ -423,7 +480,15 @@ function auditedReuse(dir,root,args) {
       if(cross.project.length || cross.stage.length) db.prepare('INSERT INTO cross_hits VALUES(?,?,?)').run(receipt.lastInsertRowid,cross.project.length,cross.stage.length)
       const sample=db.prepare('INSERT INTO samples VALUES(?,?,?,?,?)')
       const hits=new Set(result.reuse)
-      metadata.forEach(({bytes,identity},i)=>sample.run(receipt.lastInsertRowid,i+1,auditKey(root,['file',identity]),bytes,Number(hits.has(i+1))))
+      const prior=db.prepare('SELECT id,pos FROM revisions WHERE task=? AND revision=?')
+      const track=db.prepare('INSERT OR REPLACE INTO revisions VALUES(?,?,?,?)')
+      metadata.forEach(({bytes,identity,revision},i)=>{
+        sample.run(receipt.lastInsertRowid,i+1,auditKey(root,['file',identity]),bytes,Number(hits.has(i+1)))
+        if(!revision) return
+        const previous=prior.get(task,revision)
+        if(previous) (result.previouslyChecked??=[]).push([i+1,previous.id,previous.pos])
+        track.run(task,revision,receipt.lastInsertRowid,i+1)
+      })
       db.exec('COMMIT')
       // Audit uses an exclusive cursor. Include this call without a separate baseline query.
       return {ok:true,result,audited:true,auditAfter:receipt.lastInsertRowid-1,receipt:receipt.lastInsertRowid}
@@ -471,14 +536,20 @@ function report(dir,root,[task,after,actor,...rows]) {
     const save=db.prepare(`INSERT INTO feedback VALUES(?,?,?,?,?,?,?)
       ON CONFLICT(phase,item,actor) DO UPDATE SET id=excluded.id,pos=excluded.pos,outcome=excluded.outcome,reads=excluded.reads`)
     const who=auditKey(root,['actor',actor]),seen=new Set()
+    db.exec('CREATE TABLE IF NOT EXISTS repeat_detail(phase INTEGER,item TEXT,actor TEXT,needed INTEGER,avoidable INTEGER,PRIMARY KEY(phase,item,actor))')
+    const detail=db.prepare('INSERT OR REPLACE INTO repeat_detail VALUES(?,?,?,?,?)')
     for(const row of rows){
-      const m=/^(\d+):(\d+):(skip|partial|read|verify)(?::([1-9]\d{0,5}))?$/.exec(row)
+      const m=/^(\d+):(\d+):(skip|partial|read|verify)(?::([1-9]\d{0,5})(?::(\d{1,6}):(\d{1,6}))?)?$/.exec(row)
       if(!m || +m[1]<phase || (m[3]==='skip' && m[4])) throw Error('反馈格式或回执范围错误')
       const item=lookup.get(+m[1],+m[2],project,owner)
       if(!item || (m[3]==='skip' && !item.hit)) throw Error('检测项不存在或未命中，不能登记跳读')
       if(seen.has(item.item)) throw Error('同一文件请合并为一项最终反馈')
       seen.add(item.item)
-      save.run(phase,item.item,who,+m[1],+m[2],m[3],m[3]==='skip'?0:Number(m[4]||1))
+      const count=m[3]==='skip'?0:Number(m[4]||1)
+      const needed=Number(m[5]||0),avoidable=Number(m[6]||0)
+      if(needed+avoidable>Math.max(0,count-1)) throw Error('分类次数超过重复访问总数')
+      save.run(phase,item.item,who,+m[1],+m[2],m[3],count)
+      detail.run(phase,item.item,who,needed,avoidable)
     }
     db.exec('COMMIT')
     return {reported:seen.size}
@@ -487,7 +558,7 @@ function report(dir,root,[task,after,actor,...rows]) {
 
 function savings(dir,root,[after='0',task='-',actor='-',day='-']=[]) {
   if(!/^\d+$/.test(after) || !Number.isSafeInteger(+after) || (day!=='-' && !/^\d{4}-\d\d-\d\d$/.test(day))) throw Error('统计筛选条件错误')
-  const empty=()=>({calls:0,items:0,hits:0,reported:0,skip:0,partial:0,read:0,verify:0,reads:0,repeats:0,hitRead:0,bytes:0,estimatedTokens:0})
+  const empty=()=>({calls:0,items:0,hits:0,reported:0,skip:0,partial:0,read:0,verify:0,reads:0,repeats:0,needed:0,avoidable:0,unclassified:0,hitRead:0,bytes:0,estimatedTokens:0})
   const result={total:empty(),latest:empty(),recent:[],actualInput:null,actualOutput:null}
   const file=join(dir,'reuse.sqlite')
   if(!require('node:fs').existsSync(file)) return result
@@ -501,7 +572,10 @@ function savings(dir,root,[after='0',task='-',actor='-',day='-']=[]) {
     const checks=db.prepare(`SELECT id,task,at,hits,hits+recheck+unknown items FROM checks
       WHERE project=? AND id>? AND (?='-' OR task=?) AND (?='-' OR date(at/1000,'unixepoch','+8 hours')=?)
       ORDER BY id DESC`).all(auditKey(root),+after,task,auditKey(root,task),day,day)
-    const feedback=modern && db.prepare(`SELECT outcome,reads,bytes,hit FROM feedback JOIN samples USING(id,pos)
+    const classified=tables.includes('repeat_detail')
+    const feedback=modern && db.prepare(`SELECT outcome,reads,bytes,hit${classified?',needed,avoidable':''}
+      FROM feedback JOIN samples USING(id,pos,item)
+      ${classified?'LEFT JOIN repeat_detail USING(phase,item,actor)':''}
       WHERE id=? AND (? IS NULL OR actor=?)`)
     let latestTask
     for(const c of checks){
@@ -516,9 +590,12 @@ function savings(dir,root,[after='0',task='-',actor='-',day='-']=[]) {
         one[r.outcome]++
         one.reads+=r.reads
         one.repeats+=Math.max(0,r.reads-1)
+        one.needed+=r.needed||0
+        one.avoidable+=r.avoidable||0
         if(r.outcome==='skip') one.bytes+=r.bytes
         else one.hitRead+=r.hit
       }
+      one.unclassified=one.repeats-one.needed-one.avoidable
       latestTask??=c.task
       for(const key of Object.keys(one)){
         result.total[key]+=one[key]
@@ -532,7 +609,7 @@ function savings(dir,root,[after='0',task='-',actor='-',day='-']=[]) {
     return result
   } finally {db.close()}
 }
-module.exports={run,snapshot,change,stamps,reuse,auditedReuse,audit,confirmShared,listShared,report,savings}
+module.exports={run,snapshot,change,stamps,reuse,auditedReuse,audit,confirmShared,listShared,report,savings,planStages}
 if(require.main===module) {
   try {
     const dir=join(homedir(),'.orca','yeye-agent-router','admission')
@@ -547,6 +624,7 @@ if(require.main===module) {
       return
     }
     const result=mode==='--reuse'?auditedReuse(dir,process.cwd(),process.argv.slice(3))
+      :mode==='--stage-plan'?{ok:true,result:planStages(dir,process.cwd(),args)}
       :mode==='--reuse-list'?{ok:true,result:listShared(dir,process.cwd(),process.argv.slice(3))}
       :mode==='--reuse-confirm'?{ok:true,result:confirmShared(dir,process.cwd(),process.argv.slice(3))}
       :mode==='--reuse-audit'?{ok:true,result:audit(dir,process.cwd(),process.argv.slice(3))}

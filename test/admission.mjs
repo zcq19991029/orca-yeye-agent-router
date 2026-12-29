@@ -9,6 +9,43 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import gate from '../src/worker-gate.cjs'
 
+test('跨窗口按目录推荐主阶段，去重且不自动借用异阶段结论',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'reuse-plan-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const root=process.cwd(),plan=()=>gate.planStages(dir,root,['src'])
+  assert.equal(plan().suggested,gate.planStages(dir,root,['./src/']).suggested)
+  for(const [stage,files] of [['portal',['worker.ts','panel.css','panel.html']],['next',['panel.css','panel.js']]]){
+    const paths=files.map(f=>'src/'+f)
+    const marks=gate.reuse(root,['first',...paths.flatMap(p=>['stage:'+stage+':-',p])]).check
+    gate.confirmShared(dir,root,['first',...marks.flatMap(([i,m])=>[m,paths[i-1]])])
+  }
+  const {suggested,items}=plan()
+  assert.equal(suggested,'portal')
+  assert.equal(items.length,4)
+  assert.equal(items.find(x=>x.path==='src/panel.css').alternatives[0].selector,'stage:next:-')
+  assert.equal(items.find(x=>x.path==='src/panel.js').selector,null)
+  assert.equal(gate.audit(dir,root,[]).calls,0)
+  assert.throws(()=>gate.planStages(dir,root,['../bad']))
+})
+
+test('同任务重复检测给出回执，必要和可避免次数可更正，未知保留',t=>{
+  const dir=mkdtempSync(join(tmpdir(),'reuse-detail-'))
+  t.after(()=>rmSync(dir,{recursive:true,force:true}))
+  const root=process.cwd(),check=task=>gate.auditedReuse(dir,root,[task,'-','src/worker.ts'])
+  const a=check('one'),b=check('one')
+  assert.deepEqual(b.result.previouslyChecked,[[1,a.receipt,1]])
+  assert.equal(check('two').result.previouslyChecked,undefined)
+  const report=s=>gate.report(dir,root,['one',String(a.auditAfter),'main',b.receipt+':1:partial:'+s])
+  const counts=()=>{const x=gate.savings(dir,root).total;return [x.repeats,x.needed,x.avoidable,x.unclassified]}
+  report('4')
+  assert.deepEqual(counts(),[3,0,0,3])
+  report('4:1:1')
+  assert.throws(()=>report('4:3:1'))
+  assert.deepEqual(counts(),[3,1,1,1])
+  report('4:2:1')
+  assert.deepEqual(counts(),[3,2,1,0])
+})
+
 test('跳读反馈按阶段更正，隔离助手与任务，不把命中、局部读取或复查当成节省',t=>{
   const dir=mkdtempSync(join(tmpdir(),'reuse-feedback-'))
   t.after(()=>rmSync(dir,{recursive:true,force:true}))

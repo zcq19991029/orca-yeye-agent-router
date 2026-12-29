@@ -1558,7 +1558,7 @@
     const table=add(statsBox,'table','')
     const header=add(table,'tr','')
     for(const title of ['指标','最近任务','项目累计']) add(header,'th',title)
-    for(const [title,key] of [['检测项次','items'],['标记匹配','hits'],['助手反馈','reported'],['报告读取次数','reads'],['其中复读','repeats'],['整份跳读','skip'],['局部读取','partial'],['验收读取','verify'],['匹配后仍读','hitRead'],['避免输入 B','bytes'],['粗估 Token','estimatedTokens']]){
+    for(const [title,key] of [['检测项次','items'],['标记匹配','hits'],['助手反馈','reported'],['报告读取次数','reads'],['其中复读','repeats'],['必要再读','needed'],['可避免复读','avoidable'],['未分类复读','unclassified'],['整份跳读','skip'],['局部读取','partial'],['验收读取','verify'],['匹配后仍读','hitRead'],['避免输入 B','bytes'],['粗估 Token','estimatedTokens']]){
       const row=add(table,'tr','')
       add(row,'th',title)
       for(const s of [data.latest,data.total]){

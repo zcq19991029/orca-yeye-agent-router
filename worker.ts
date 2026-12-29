@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.30-0191'
+const LOCAL_PLUGIN_VERSION = '2026.12.30-0192'
 
 const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
   // HyperFrames 官方 10 个视频创作 Skills
@@ -2691,7 +2691,8 @@ function captainBrief(roles:RoleRoute[], single=false) {
     '工作区最多同时运行 '+routes.length+' 个 Worker。仅从项目根目录通过此入口派工，禁止绕过或嵌套派工：',
     'node "'+workerGatePath()+'" '+routes.length+' --agent <id> --model <id> [--effort <档位>] --task-title "<无敏感信息的短标题>" --spec "<精简任务>"',
     '多轮开发即使不派工也必须执行。完成项目必读后，在目标仓库根目录首次读业务文件或继续前先运行 node "'+workerGatePath()+'" --reuse 任务代号 旧标记 相对路径 ...（首次填 -，继续沿用代号和已核实标记，依赖一并比对）。给助手传结论、标记和缺口。',
-    '换任务先用同一脚本 --reuse-list 阶段名 相关目录 找出已登记项（同阶段沿用同名），再按实际依赖批量检测：--reuse pageB project:- 公共文件 stage:portal:- 阶段文件 - 页面文件。主动纳入反复使用的组件、接口、样式与验收规范，不为命中率加无关项。',
+    '换窗或换任务先运行同一脚本 --stage-plan 模块目录 [历史阶段名...]。同一工作优先沿用已确认的主阶段，否则用 suggested，别按页面另起名。按实际依赖和返回的 selector 运行 --reuse pageB project:- 公共文件 stage:阶段名:- 阶段文件 - 页面文件。其他阶段仅作线索，跨阶段先核实适用范围。',
+    '读取前看摘要、已读范围与 previouslyChecked 的上次回执，足够则跳过；否则只补查缺失片段。重复访问按必要与可避免分别反馈，例如 43:2:partial:4:2:1 表示读4次，其中必要再读2次、可避免1次。不确定的留作未分类。',
     '核实 confirmAfterReview 中的新项和变化项。若本轮改过共享文件，验收前用 --reuse 重取最终标记并核对改动。验收后用 --reuse-confirm 任务代号 带前缀的新标记 相对路径 ... 批量登记核实项，摘要保留阶段名、标记、范围、结论和依赖，勿重复确认未变项。说明未登记原因。',
     '记录本阶段首次检测的 auditAfter。只跳过摘要标记一致且依赖未变的相同范围，缺摘要时局部核实，保留必读和独立验收。阶段结束用同一脚本 --reuse-audit auditAfter 任务代号（代入首次返回的数字）核账，简报调用、匹配、跨任务匹配、待核对、未知及实际跳读依据。未执行、记账失败或零调用须说明原因，禁止事后补跑凑数。纯问答和只读监控不建标。',
     '结束前按助手反馈实际读取情况：同一脚本 --reuse-report 任务代号 首次auditAfter 助手代号 receipt:序号:结果[:读取次数] ...。代入返回的数字，每文件只报最终状态。仅命中且确定原本需全文重读并完全跳过才用 skip；局部 partial、正常 read、验收 verify，次数填实数，未知不报。用 --reuse-stats 首次auditAfter 任务代号 查询，汇报跳读、复读、避免字节和粗估 Token，未反馈或无用量数据如实说明。',
