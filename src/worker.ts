@@ -21,7 +21,7 @@ const KNOWN_TARGETS_KEY = 'orca_known_skill_targets_v1'
 const DISABLED_TARGETS_KEY = 'orca_disabled_skill_targets_v1'
 const PLUGIN_SLUG = 'yeye-agent-router'
 const CORE_SKILL_SLUG = 'orca-supervised-orchestration'
-const LOCAL_PLUGIN_VERSION = '2026.12.29-0188'
+const LOCAL_PLUGIN_VERSION = '2026.12.29-0189'
 
 const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
   // HyperFrames 官方 10 个视频创作 Skills
@@ -2683,7 +2683,8 @@ function captainBrief(roles:RoleRoute[], single=false) {
   const routes = roles.filter(r=>r.enabled !== false).map(r=>[r.label,r.agent,r.model,r.effort,r.scope])
   return [
     '$'+CORE_SKILL_SLUG,
-    '协作指令版本 v'+LOCAL_PLUGIN_VERSION+'（固定入口）',
+    '通用智能协作指令',
+    '来源：夜夜 Agent 工作台 v'+LOCAL_PLUGIN_VERSION,
     single ? '仅本次按指定角色派工，完成后恢复原约定。' : '本会话启用智能调度，替代旧设置。无任务时仅确认就绪。',
     '沿用用户选定的当前对话、助手、模型和思考档位，手动换窗。遵守项目规则和授权。以下设置优先于技能默认值。',
     '启用角色（名称、助手、模型、档位、范围），派工前核实可用性，不擅自替换：'+JSON.stringify(routes),
