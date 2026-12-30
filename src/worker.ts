@@ -96,6 +96,20 @@ const SKILL_ZH_META: Record<string, { zhDesc?: string; tool: string }> = {
   'yeye-plugin-dev': { tool: 'Orca' },
   'yeye-e2e-verify': { tool: 'Orca' },
   'yeye-next-parity-rewrite': { tool: 'Orca' },
+  'yeye-mobile-emulator-verify': { tool: 'Orca' },
+  // OpenAI 官方安全审查三件套
+  'security-best-practices': {
+    zhDesc: '安全编码最佳实践审查：针对 Python、JS/TS、Go 执行防御性安全代码审查、漏洞排查与加固建议。',
+    tool: '安全审查'
+  },
+  'security-threat-model': {
+    zhDesc: '代码库级威胁建模：系统盘点资产、信任边界、攻击面、滥用路径与缓解控制，输出可执行威胁模型。',
+    tool: '安全审查'
+  },
+  'security-ownership-map': {
+    zhDesc: '安全责任拓扑与 Bus-Factor 分析：基于 Git 历史识别敏感代码归属、孤儿热点与安全维护风险。',
+    tool: '安全审查'
+  },
   // Antigravity 内置
   'agy-customizations': {
     zhDesc: 'Antigravity 定制系统指南：说明 Skill、规则、插件、Hook 与 MCP 服务的加载优先级、发现机制与编写规范。',
@@ -939,6 +953,33 @@ function extractSkillPromptPreview(skillDir: string, fallbackSummary: string): {
   }
 }
 
+function readLocalE2eAccountLines(): string[] {
+  const candidates = [
+    'D:\\Desktop\\AI项目\\夜夜同学的储物间\\.local\\测试账号.md',
+    path.join(os.homedir(), 'Desktop', 'AI项目', '夜夜同学的储物间', '.local', '测试账号.md')
+  ]
+  const filePath = candidates.find((p) => {
+    try { return fs.existsSync(p) } catch { return false }
+  })
+  if (!filePath) return []
+  try {
+    const raw = fs.readFileSync(filePath, 'utf8')
+    const items: string[] = []
+    for (const line of raw.split(/\r?\n/)) {
+      if (!line.includes('|')) continue
+      const cols = line.split('|').map((s) => s.trim().replace(/^`|`$/g, '')).filter(Boolean)
+      if (cols.length < 4) continue
+      const [role, acc, , pw] = cols
+      if (!acc || !pw || /^-+$/.test(acc) || acc === '登录账号') continue
+      items.push(`${role}：${acc} / ${pw}`)
+    }
+    if (!items.length) return []
+    return ['【本机测试账号（实时读 .local，不进仓库）】', ...items]
+  } catch {
+    return []
+  }
+}
+
 function listLocalSkillPreviews(): LocalSkillPreview[] {
   const scanned = scanLocalSkills()
   const seen = new Set<string>()
@@ -946,6 +987,7 @@ function listLocalSkillPreviews(): LocalSkillPreview[] {
   for (const [slug, info] of scanned.entries()) {
     seen.add(slug)
     const extracted = extractSkillPromptPreview(info.sourceDir, info.summary)
+    const extraLines = slug === 'yeye-e2e-verify' ? readLocalE2eAccountLines() : []
     const zh = resolveSkillZhDesc(slug, info.summary || '')
     const cls = classifySkillOrigin(slug, 'local')
     const toolTag = classifySkillTool(slug, cls.originTag, info.summary || '', info.githubRepo || '')
@@ -955,7 +997,7 @@ function listLocalSkillPreviews(): LocalSkillPreview[] {
       summary: zh.desc,
       ...(zh.origDesc ? { origSummary: zh.origDesc } : {}),
       toolTag,
-      previewLines: extracted.previewLines,
+      previewLines: extraLines.length ? [...extraLines, ...extracted.previewLines] : extracted.previewLines,
       rawSnippet: extracted.rawSnippet
     })
   }
@@ -1165,12 +1207,55 @@ async function mountNextParityOnce(orca: OrcaWorkerApi, raw: RawRoutingCfg): Pro
   return next
 }
 
+// 仅在首次升级时补挂 OpenAI 官方安全审查三件套（默认关闭，审查时一键复制或勾选组合），之后尊重用户改名/开关/删除。
+async function mountSecurityPresetsOnce(orca: OrcaWorkerApi, raw: RawRoutingCfg): Promise<RawRoutingCfg> {
+  if ((raw as Record<string, unknown>).securityPresetsV1) return raw
+  const list = Array.isArray(raw.kickoffModes) ? [...raw.kickoffModes] : []
+  const items = [
+    {
+      id: 'skill_security_best_practices',
+      slug: 'security-best-practices',
+      title: '安全编码规范审查',
+      hint: '针对 JS/TS/Python/Go 执行防御性安全审查与加固建议'
+    },
+    {
+      id: 'skill_security_threat_model',
+      slug: 'security-threat-model',
+      title: '项目威胁建模',
+      hint: '梳理资产、信任边界、攻击面、滥用路径与防护控制'
+    },
+    {
+      id: 'skill_security_ownership_map',
+      slug: 'security-ownership-map',
+      title: '安全责任与敏感热点',
+      hint: '基于 Git 历史分析敏感代码归属与维护 Bus-Factor 风险'
+    }
+  ]
+  for (const item of items) {
+    if (!list.some(m => m?.kind === 'skill' && String(m.skillSlug).trim() === item.slug)) {
+      let id = item.id
+      while (list.some(m => m?.id === id)) id += '_'
+      list.push({
+        id,
+        kind: 'skill',
+        skillSlug: item.slug,
+        title: item.title,
+        hint: item.hint,
+        enabled: false
+      })
+    }
+  }
+  const next = { ...raw, kickoffModes: list, securityPresetsV1: true } as RawRoutingCfg
+  await orca.storage.set(STORAGE_KEY, next)
+  return next
+}
+
 async function loadConfig(orca: OrcaWorkerApi): Promise<RoutingConfig> {
   const env = await detectHostEnv()
   const savedRaw = await orca.storage.get(STORAGE_KEY)
   if (savedRaw && typeof savedRaw === 'object' && Array.isArray((savedRaw as RoutingConfig).roles)) {
     // 插件键被换过时，这里拿到的是新键的空存储——先尝试从旧键目录补一次
-    const raw = await mountNextParityOnce(orca, await mountMobileOnce(orca, await migrateLegacyPluginStorage(orca, savedRaw as RawRoutingCfg)))
+    const raw = await mountSecurityPresetsOnce(orca, await mountNextParityOnce(orca, await mountMobileOnce(orca, await migrateLegacyPluginStorage(orca, savedRaw as RawRoutingCfg))))
     const kickoffModes = normalizeKickoffModes(raw.kickoffModes, raw.deepBrief)
     const deepBrief = kickoffModes.some((m) => m.id === DEFAULT_DEEP_ASK_ID && m.enabled)
     return {
@@ -1184,7 +1269,7 @@ async function loadConfig(orca: OrcaWorkerApi): Promise<RoutingConfig> {
   const base = (await makeAdaptiveDefault()) as unknown as RawRoutingCfg
   base.kickoffModes = []
   base.deepBrief = false
-  const raw = await mountNextParityOnce(orca, await mountMobileOnce(orca, await migrateLegacyPluginStorage(orca, base)))
+  const raw = await mountSecurityPresetsOnce(orca, await mountNextParityOnce(orca, await mountMobileOnce(orca, await migrateLegacyPluginStorage(orca, base))))
   const kickoffModes = normalizeKickoffModes(raw.kickoffModes, raw.deepBrief)
   await orca.storage.set(STORAGE_KEY, { ...raw, kickoffModes })
   return {
@@ -2907,6 +2992,8 @@ function pruneDisabledTargetDirs(disabledNames: string[]): { ok: boolean; remove
       : ''
     const payload: RawRoutingCfg = prevMark ? { ...next, storageMigratedFrom: prevMark } : next
     payload.mobilePresetV1 = true
+    ;(payload as Record<string, unknown>).nextParityPresetV1 = true
+    ;(payload as Record<string, unknown>).securityPresetsV1 = true
     await orca.storage.set(STORAGE_KEY, payload)
     orca.panels.post('routing.changed', next)
     return JSON.parse(JSON.stringify(next))
